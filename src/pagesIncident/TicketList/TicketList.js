@@ -27,7 +27,8 @@ export default function TicketList() {
   const desktop = useIsDesktop();
   const handler = !!me?.isHandler;
 
-  const defaultView = handler ? (me.teamIds.length ? "team" : "all") : "reported";
+  // như backend tickets.js: admin mặc định xem tất cả; người xử lý xem nhóm mình (+ sự cố chưa có nhóm)
+  const defaultView = handler ? (!me.isAdmin && me.teamIds.length ? "team" : "all") : "reported";
   const view = handler ? params.get("view") || defaultView : "reported";
   const status = params.get("status") || "open";
   const q = params.get("q") || "";
@@ -103,7 +104,7 @@ export default function TicketList() {
     ? [["open", "Chưa xong", s.open], ["new", "Chưa nhận", s.new, "red"], ["doing", "Đang xử lý", s.doing], ["overdue", "Quá hạn", s.overdue, "red"],
       ["resolved", "Chờ xác nhận", s.resolved], ["closed", "Hoàn tất", s.closed], ["cancelled", "Đã huỷ", s.cancelled], ["all", "Tất cả", s.total]]
     : [["open", "Đang xử lý", s.open], ["resolved", "Chờ tôi xác nhận", s.resolved, "red"], ["closed", "Đã xong", s.closed], ["all", "Tất cả", s.total]];
-  const viewPills = [["team", "Nhóm của tôi"], ["all", "Tất cả nhóm"], ["mine", "Việc của tôi"], ["reported", "Tôi báo / ghi"]]
+  const viewPills = [["all", "Tất cả sự cố"], ["team", "Nhóm của tôi"], ["mine", "Việc của tôi"], ["reported", "Tôi báo / ghi"]]
     .filter(([k]) => k !== "team" || me?.teamIds?.length);
   const activeFilters = FILTER_KEYS.filter((k) => params.get(k)).length;
   const rows = data?.rows || [];

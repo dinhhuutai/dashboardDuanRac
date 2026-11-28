@@ -154,6 +154,7 @@ const routes = {
   incidentView: '/incident/t',               // /incident/t/:id — chi tiết + xử lý
   incidentAssets: '/incident/assets',        // danh mục thiết bị; /incident/assets/:id — chi tiết + lịch sử + tem QR
   incidentSettings: '/incident/settings',    // admin: nhóm xử lý, loại sự cố
+  incidentMap: '/incident/map',              // bản đồ xưởng: /incident/map/:id[?focus=assetId] · /incident/map/new · /incident/map/:id/edit
 
 
   dryingCart: '/drying-cart',

@@ -32,6 +32,13 @@ export const scApi = {
   updateAsset: (id, body) => unwrap(http.put(`/api/sc/assets/${id}`, body)),
   deleteAsset: (id) => unwrap(http.delete(`/api/sc/assets/${id}`)),
 
+  // Bản đồ xưởng (sql/21)
+  maps: (opts) => unwrap(http.get("/api/sc/maps", opts)),
+  map: (id, opts) => unwrap(http.get(`/api/sc/maps/${id}`, opts)),
+  mapStatus: (id) => unwrap(http.get(`/api/sc/maps/${id}/status`, silent)),
+  saveMap: (id, body) => unwrap(id ? http.put(`/api/sc/maps/${id}`, body) : http.post("/api/sc/maps", body)),
+  deleteMap: (id) => unwrap(http.delete(`/api/sc/maps/${id}`)),
+
   // Cài đặt (admin)
   saveTeam: (id, body) => unwrap(id ? http.put(`/api/sc/admin/teams/${id}`, body) : http.post("/api/sc/admin/teams", body)),
   saveCategory: (id, body) => unwrap(id ? http.put(`/api/sc/admin/categories/${id}`, body) : http.post("/api/sc/admin/categories", body)),

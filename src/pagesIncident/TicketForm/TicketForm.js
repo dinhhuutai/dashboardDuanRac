@@ -98,9 +98,9 @@ export default function TicketForm() {
   }, [editing, id, me.userId]);
 
   const category = categories.find((c) => String(c.categoryId) === String(v.categoryId));
-  // nhóm tự chọn: thiết bị > loại sự cố (như backend)
-  const autoTeam = teams.find((t) => t.teamId === (v.asset?.teamId || category?.defaultTeamId));
-  const teamId = v.teamId || autoTeam?.teamId || "";
+  // nhóm xử lý: người báo tự chọn hoặc để "Không rõ" — KHÔNG tự gắn; nhóm của thiết bị / loại sự cố chỉ là gợi ý bấm chọn
+  const suggestTeam = teams.find((t) => t.teamId === (v.asset?.teamId || category?.defaultTeamId));
+  const teamId = v.teamId || "";
   const team = teams.find((t) => String(t.teamId) === String(teamId));
   const members = useMemo(() => (team?.members || []).map((m) => ({ id: m.userId, name: m.name, avatar: m.avatar, dept: m.isLead ? "Trưởng nhóm" : "" })), [team]);
   const priority = v.priorityTouched ? v.priority : IMPACT_PRIORITY[v.impact];
@@ -119,6 +119,7 @@ export default function TicketForm() {
       categoryId: Number(v.categoryId), assetId: v.asset?.assetId || null, location: v.location.trim(), description: v.description.trim(),
       impact: v.impact, attachments: att.done,
     };
+    if (!editing) body.teamId = teamId ? Number(teamId) : null;
     if (handler) {
       Object.assign(body, {
         priority, source: v.source, reporterContact: v.reporterContact.trim(),
@@ -126,7 +127,7 @@ export default function TicketForm() {
         reporterName: v.reporterMode === "name" ? v.reporterName.trim() : undefined,
         reportedAt: v.reportedAt,
       });
-      if (!editing) Object.assign(body, { initialStatus: v.initialStatus, resolution: v.resolution.trim(), teamId: teamId ? Number(teamId) : null, assigneeId: v.assigneeId ? Number(v.assigneeId) : null });
+      if (!editing) Object.assign(body, { initialStatus: v.initialStatus, resolution: v.resolution.trim(), assigneeId: v.assigneeId ? Number(v.assigneeId) : null });
     }
     setBusy(true);
     try {
@@ -162,7 +163,7 @@ export default function TicketForm() {
             const Icon = iconOf(c.icon);
             const on = String(c.categoryId) === String(v.categoryId);
             return (
-              <Choice key={c.categoryId} active={on} onClick={() => set({ categoryId: String(c.categoryId), teamId: "", assigneeId: "" })} data-category={c.categoryId}
+              <Choice key={c.categoryId} active={on} onClick={() => set({ categoryId: String(c.categoryId) })} data-category={c.categoryId}
                 className="flex items-center gap-2.5">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg" style={{ background: `${c.color || "#64748b"}1a`, color: c.color || "#64748b" }}>
                   <Icon className="h-5 w-5" />
@@ -176,7 +177,7 @@ export default function TicketForm() {
 
       <Section title="Ở đâu?" hint="Chọn thiết bị (quét mã QR dán trên máy là tự điền) hoặc ghi vị trí">
         <div className="space-y-2">
-          <AssetPicker value={v.asset} onChange={(a) => set({ asset: a, teamId: "", assigneeId: "", categoryId: a?.categoryId && !v.categoryId ? String(a.categoryId) : v.categoryId })} categoryId={v.categoryId} />
+          <AssetPicker value={v.asset} onChange={(a) => set({ asset: a, categoryId: a?.categoryId && !v.categoryId ? String(a.categoryId) : v.categoryId })} categoryId={v.categoryId} />
           <input className={inputCls} value={v.location} onChange={(e) => set({ location: e.target.value })} maxLength={200}
             placeholder="Vị trí: vd. Xưởng in tầng 2, chuyền 5, phòng Kế toán" data-field="location" />
         </div>
@@ -210,6 +211,31 @@ export default function TicketForm() {
           ))}
         </div>
       </Section>
+
+      {!editing && (
+        <Section title="Gửi cho nhóm nào?" hint="Không chắc thì để &quot;Không rõ&quot; — các trưởng nhóm sẽ nhận thông báo và chuyển đúng nhóm">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3" data-field="team">
+            <Choice active={!teamId} onClick={() => set({ teamId: "", assigneeId: "" })} data-team="">
+              <span className="block font-medium">Không rõ</span>
+              <span className="block text-xs text-slate-500">Để bộ phận phân loại</span>
+            </Choice>
+            {teams.map((t) => (
+              <Choice key={t.teamId} active={String(teamId) === String(t.teamId)} onClick={() => set({ teamId: String(t.teamId), assigneeId: "" })} data-team={t.teamId}>
+                <span className="flex items-center gap-1.5 font-medium">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: t.color || "#64748b" }} />{t.name}
+                </span>
+                {t.description && <span className="block truncate text-xs text-slate-500">{t.description}</span>}
+              </Choice>
+            ))}
+          </div>
+          {suggestTeam && String(teamId) !== String(suggestTeam.teamId) && (
+            <button type="button" onClick={() => set({ teamId: String(suggestTeam.teamId), assigneeId: "" })} data-suggest-team
+              className="mt-2 text-xs text-blue-700 hover:underline">
+              Gợi ý theo {v.asset?.teamId ? "thiết bị" : "loại sự cố"}: <b>{suggestTeam.name}</b> — bấm để chọn
+            </button>
+          )}
+        </Section>
+      )}
 
       {handler && (
         <Section className="border-blue-200">
@@ -278,14 +304,8 @@ export default function TicketForm() {
                         placeholder="Đã làm gì, nguyên nhân" data-field="resolution" />
                     </Field>
                   )}
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <Field label="Nhóm xử lý">
-                      <select className={inputCls} value={v.teamId} onChange={(e) => set({ teamId: e.target.value, assigneeId: "" })} data-field="team">
-                        <option value="">{autoTeam ? `Tự động: ${autoTeam.name}` : "Chưa có nhóm"}</option>
-                        {teams.map((t) => <option key={t.teamId} value={t.teamId}>{t.name}</option>)}
-                      </select>
-                    </Field>
-                    <Field label="Người xử lý" hint={v.initialStatus === "new" ? "Bỏ trống = để nhóm tự nhận" : "Bỏ trống = tôi xử lý"}>
+                  <div>
+                    <Field label={`Người xử lý${team ? ` (nhóm ${team.name})` : ""}`} hint={v.initialStatus === "new" ? "Bỏ trống = để nhóm tự nhận" : "Bỏ trống = tôi xử lý"}>
                       <select className={inputCls} value={v.assigneeId} onChange={(e) => set({ assigneeId: e.target.value, initialStatus: e.target.value && v.initialStatus === "new" ? "doing" : v.initialStatus })} data-field="assignee">
                         <option value="">{v.initialStatus === "new" ? "— Chưa giao —" : `Tôi (${me.fullName || "bạn"})`}</option>
                         {!members.some((m) => m.id === me.userId) && <option value={me.userId}>Tôi ({me.fullName || "bạn"})</option>}

@@ -59,9 +59,9 @@ export default function AssetForm({ asset, onClose, onSaved }) {
             {boot.departments.map((d) => <option key={d.departmentId} value={d.departmentId}>{d.name}</option>)}
           </select>
         </Field>
-        <Field label="Nhóm xử lý" hint="Sự cố của thiết bị này sẽ tới nhóm này">
+        <Field label="Nhóm gợi ý" hint="Gợi ý khi báo sự cố cho thiết bị này — người báo vẫn tự chọn">
           <select className={inputCls} value={v.teamId} onChange={set("teamId")}>
-            <option value="">{autoTeam ? `Theo loại: ${autoTeam.name}` : "Theo loại sự cố"}</option>
+            <option value="">{autoTeam ? `Theo loại: ${autoTeam.name}` : "Không gợi ý"}</option>
             {boot.teams.filter((t) => t.isActive || String(t.teamId) === v.teamId).map((t) => <option key={t.teamId} value={t.teamId}>{t.name}</option>)}
           </select>
         </Field>

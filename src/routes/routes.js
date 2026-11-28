@@ -154,6 +154,8 @@ const IncidentDetail = lazyPage(() => import('~/pagesIncident/TicketDetail'));
 const IncidentAssets = lazyPage(() => import('~/pagesIncident/Assets'));
 const IncidentAssetDetail = lazyPage(() => import('~/pagesIncident/AssetDetail'));
 const IncidentSettings = lazyPage(() => import('~/pagesIncident/Settings'));
+const IncidentMapView = lazyPage(() => import('~/pagesIncident/MapView'));
+const IncidentMapEditor = lazyPage(() => import('~/pagesIncident/MapEditor'));
 
 const BMI = lazyPage(() => import('~/pagesBMI/BMI'));
 const BMICheck = lazyPage(() => import('~/pagesBMI/Check'));
@@ -364,6 +366,10 @@ export const routesIncident = [
   { path: config.routes.incidentAssets, component: IncidentAssets },
   { path: `${config.routes.incidentAssets}/:id`, component: IncidentAssetDetail },
   { path: config.routes.incidentSettings, component: IncidentSettings },
+  { path: config.routes.incidentMap, component: IncidentMapView },
+  { path: `${config.routes.incidentMap}/new`, component: IncidentMapEditor },
+  { path: `${config.routes.incidentMap}/:id`, component: IncidentMapView },
+  { path: `${config.routes.incidentMap}/:id/edit`, component: IncidentMapEditor },
 ];
 
 export const routes = [

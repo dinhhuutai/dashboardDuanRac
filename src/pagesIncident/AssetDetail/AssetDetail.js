@@ -1,7 +1,7 @@
 // Chi tiết 1 thiết bị: thông tin, tem QR (in / tải), lịch sử sự cố (máy này hay hỏng gì, ai sửa, mất bao lâu), báo sự cố cho máy này.
 import { useCallback, useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
-import { ArrowLeft, MapPin, Pencil, Plus, Printer, Trash2 } from "lucide-react";
+import { ArrowLeft, Map as MapIcon, MapPin, Pencil, Plus, Printer, Trash2 } from "lucide-react";
 import config from "~/config";
 import { Button, ErrorBox, Skeleton, confirmDialog, toast } from "~/pagesForm/shared/ui";
 import { errorMessage, scApi } from "../shared/api";
@@ -80,6 +80,16 @@ export default function AssetDetail() {
             {a.canEdit && <Button variant="secondary" size="sm" icon={Printer} onClick={() => printLabels([a]).catch((e) => toast.error(e.message))}>In tem</Button>}
           </div>
         </div>
+        {a.maps?.length > 0 && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+            <span className="text-slate-500">Trên bản đồ:</span>
+            {a.maps.map((m) => (
+              <Link key={m.mapId} to={`${R.incidentMap}/${m.mapId}?focus=${a.assetId}`} className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2.5 py-0.5 font-medium text-blue-700 hover:bg-blue-100">
+                <MapIcon className="h-3.5 w-3.5" /> {m.name}
+              </Link>
+            ))}
+          </div>
+        )}
         <Link to={`${R.incidentNew}?asset=${encodeURIComponent(a.code)}`}
           className="mt-4 flex h-11 w-full items-center justify-center gap-2 rounded-lg bg-blue-700 text-sm font-semibold text-white hover:bg-blue-800">
           <Plus className="h-4 w-4" /> Báo sự cố cho thiết bị này

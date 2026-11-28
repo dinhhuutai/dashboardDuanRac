@@ -109,9 +109,9 @@ function CategoryForm({ category, teams, onClose }) {
         </Field>
         <Field label="Màu"><ColorPick value={v.color} onChange={(c) => setV({ ...v, color: c })} /></Field>
         <div className="grid grid-cols-[1fr_100px] gap-3">
-          <Field label="Nhóm nhận mặc định">
+          <Field label="Nhóm gợi ý" hint="Chỉ gợi ý ở form báo sự cố — người báo tự chọn, không tự gắn">
             <select className={inputCls} value={v.defaultTeamId} onChange={(e) => setV({ ...v, defaultTeamId: e.target.value })}>
-              <option value="">— Chưa có (admin phân) —</option>
+              <option value="">— Không gợi ý —</option>
               {teams.map((t) => <option key={t.teamId} value={t.teamId}>{t.name}</option>)}
             </select>
           </Field>
@@ -139,7 +139,11 @@ export default function Settings() {
 
       {tab === "teams" && (
         <>
-          <p className="text-sm text-slate-500">Người trong nhóm xử lý = <b>người xử lý</b>: thấy mọi sự cố, ghi hộ sự cố người khác báo qua Zalo / điện thoại, nhận và xử lý sự cố của nhóm mình.</p>
+          <div className="space-y-1 rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-600" data-role-help>
+            <p><b>Ai xử lý sự cố?</b> Người được thêm vào nhóm dưới đây = <b>người xử lý</b>: thấy mọi sự cố, ghi hộ sự cố báo qua Zalo / điện thoại, nhận và xử lý sự cố của nhóm mình.</p>
+            <p><b>Trưởng nhóm</b> nhận thông báo khi có sự cố mới gửi tới nhóm; sự cố người báo để <b>"Không rõ"</b> thì trưởng của mọi nhóm đều nhận (nhóm chưa có trưởng → cả nhóm).</p>
+            <p><b>Admin của module</b> (trang chủ → Phân quyền) xem và xử lý được mọi sự cố của mọi nhóm, và vào được trang Cài đặt này. Nhân viên còn lại chỉ báo sự cố và xem sự cố mình báo.</p>
+          </div>
           <div className="space-y-2" data-teams>
             {teams.map((t) => (
               <div key={t.teamId} className={cn("rounded-xl border border-slate-200 bg-white p-3 sm:p-4", !t.isActive && "opacity-60")}>
@@ -174,7 +178,7 @@ export default function Settings() {
                 <CategoryIcon icon={c.icon} color={c.color} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm font-medium text-slate-900">{c.name}</span>
-                  <span className="block truncate text-xs text-slate-500">→ {teamName(c.defaultTeamId) || "chưa có nhóm nhận"}{!c.isActive && " · đã ẩn"}</span>
+                  <span className="block truncate text-xs text-slate-500">Gợi ý: {teamName(c.defaultTeamId) || "không"}{!c.isActive && " · đã ẩn"}</span>
                 </span>
                 <Button variant="ghost" size="sm" icon={Pencil} onClick={() => setEditCat(c)}>Sửa</Button>
               </div>

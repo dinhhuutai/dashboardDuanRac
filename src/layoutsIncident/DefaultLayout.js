@@ -4,7 +4,7 @@
 //   Người xử lý / admin:    Sự cố · Việc của tôi · (+) · Thiết bị  (+ Cài đặt cho admin ở menu trái)
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { Bell, ClipboardList, LifeBuoy, Monitor, Plus, Settings, UserCheck, X } from "lucide-react";
+import { Bell, ClipboardList, LifeBuoy, Map as MapIcon, Monitor, Plus, Settings, UserCheck, X } from "lucide-react";
 import config from "~/config";
 import ModuleShell from "~/components/ModuleShell";
 import { Skeleton, cn, toast } from "~/pagesForm/shared/ui";
@@ -118,14 +118,15 @@ export default function DefaultLayoutIncident({ children }) {
   const mine = { to: `${R.incident}?view=mine`, label: "Việc của tôi", icon: UserCheck, active: pathname === R.incident && view === "mine", badge: counts.mine };
   const reported = { to: `${R.incident}?view=reported`, label: "Sự cố tôi báo", icon: LifeBuoy, active: pathname === R.incident && view === "reported", badge: counts.toConfirm };
   const assets = { to: R.incidentAssets, label: "Thiết bị", icon: Monitor };
+  const map = { to: R.incidentMap, label: "Bản đồ", icon: MapIcon };
   const settings = { to: R.incidentSettings, label: "Cài đặt", icon: Settings, hidden: !me?.isAdmin };
 
   const sections = handler
-    ? [{ items: [all, mine, reported] }, { title: "Danh mục", items: [assets, settings].filter((x) => !x.hidden) }]
-    : [{ items: [all, assets] }];
+    ? [{ items: [all, mine, reported, map] }, { title: "Danh mục", items: [assets, settings].filter((x) => !x.hidden) }]
+    : [{ items: [all, map, assets] }];
   const tabs = handler
-    ? [all, mine, { ...report, center: true }, reported, assets]
-    : [all, { ...report, center: true }, assets];
+    ? [all, mine, { ...report, center: true }, map, assets]
+    : [all, { ...report, center: true }, map];
 
   return (
     <ModuleShell
