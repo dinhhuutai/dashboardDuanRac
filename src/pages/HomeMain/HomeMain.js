@@ -326,6 +326,8 @@ function HomeMain() {
       rou = config.routes.request;
     } else if (m.moduleId === MODULEID.YEUCAU && role === "admin") {
       rou = config.routes.adminRequestTypes;
+    } else if (m.moduleId === MODULEID.SUCO) {
+      rou = config.routes.incident; // Quản lý sự cố — 1 giao diện cho người báo / người xử lý / admin
     }
 
     navigate(rou);
