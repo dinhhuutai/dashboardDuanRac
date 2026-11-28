@@ -19,6 +19,7 @@ import {
   FcPrivacy,
   FcSearch,
   FcStackOfPhotos,
+  FcSupport,
   FcSurvey,
   FcTodoList,
   FcWorkflow,
@@ -43,6 +44,7 @@ const KNOWN_ICONS = {
   FcPieChart,
   FcSearch,
   FcStackOfPhotos,
+  FcSupport, // module 19 Quản lý sự cố
   FcSurvey,
   FcTodoList,
   FcWorkflow,

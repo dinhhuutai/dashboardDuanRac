@@ -147,6 +147,14 @@ const ProjectDashboard = lazyPage(() => import('~/pagesProject/Dashboard'));
 const ProjectPeople = lazyPage(() => import('~/pagesProject/People'));
 const ProjectUserWork = lazyPage(() => import('~/pagesProject/UserWork'));
 
+// Module 19 — Quản lý sự cố (2026-11-28)
+const IncidentList = lazyPage(() => import('~/pagesIncident/TicketList'));
+const IncidentForm = lazyPage(() => import('~/pagesIncident/TicketForm'));
+const IncidentDetail = lazyPage(() => import('~/pagesIncident/TicketDetail'));
+const IncidentAssets = lazyPage(() => import('~/pagesIncident/Assets'));
+const IncidentAssetDetail = lazyPage(() => import('~/pagesIncident/AssetDetail'));
+const IncidentSettings = lazyPage(() => import('~/pagesIncident/Settings'));
+
 const BMI = lazyPage(() => import('~/pagesBMI/BMI'));
 const BMICheck = lazyPage(() => import('~/pagesBMI/Check'));
 const BMIDashboard = lazyPage(() => import('~/pagesBMI/Dashboard'));
@@ -345,6 +353,17 @@ export const routesProject = [
   { path: `${config.routes.projectView}/:id`, component: ProjectDetail },
   { path: `${config.routes.projectView}/:id/member/:userId`, component: ProjectMemberTasks },
   { path: `${config.routes.projectTask}/:id`, component: ProjectTaskDetail },
+];
+
+// Module 19 — Quản lý sự cố: 1 layout route chung (App.js); trang tự phân quyền theo vai trò (người báo / người xử lý / admin)
+export const routesIncident = [
+  { path: config.routes.incident, component: IncidentList },
+  { path: config.routes.incidentNew, component: IncidentForm },
+  { path: `${config.routes.incidentEdit}/:id`, component: IncidentForm },
+  { path: `${config.routes.incidentView}/:id`, component: IncidentDetail },
+  { path: config.routes.incidentAssets, component: IncidentAssets },
+  { path: `${config.routes.incidentAssets}/:id`, component: IncidentAssetDetail },
+  { path: config.routes.incidentSettings, component: IncidentSettings },
 ];
 
 export const routes = [

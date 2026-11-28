@@ -10,6 +10,7 @@ import {
   routesCalculateSalaryAdmin,
   routesFormAdmin,
   routesProject,
+  routesIncident,
   routesMesAdmin,
   routesKCSAdmin,
   routesOQCAdmin,
@@ -61,6 +62,8 @@ const DefaultLayoutAdminForm = lazyPage(() => import("./layoutsFormAdmin/Default
 
 // Module 3 — Quản lý dự án (1 layout cho nhân viên + quản trị, như module 18). Hình ảnh drawer (module 7) có layout riêng.
 const DefaultLayoutProject = lazyPage(() => import("./layoutsProject/DefaultLayout"));
+// Module 19 — Quản lý sự cố (1 layout cho người báo + người xử lý + quản trị)
+const DefaultLayoutIncident = lazyPage(() => import("./layoutsIncident/DefaultLayout"));
 const DefaultLayoutImageCaddi = lazyPage(() => import("./layoutsImageCaddi/DefaultLayout"));
 
 const DefaultLayoutBMI = lazyPage(() => import("./layoutsBMI/DefaultLayout"));
@@ -403,6 +406,23 @@ function AppRoutes({ user }) {
         >
           <Route element={<DefaultLayoutProject><Outlet /></DefaultLayoutProject>}>
             {routesProject.map((route) => (
+              <Route key={route.path} path={route.path} element={<route.component />} />
+            ))}
+          </Route>
+        </Route>
+
+        {/* ====== MODULE 19 — QUẢN LÝ SỰ CỐ (user + admin; người xử lý = thành viên nhóm xử lý, trang tự phân quyền) ====== */}
+        <Route
+          element={
+            <RequireModule
+              moduleKey="suco"
+              fallbackName="Quản lý sự cố"
+              needRoles={["user", "admin"]}
+            />
+          }
+        >
+          <Route element={<DefaultLayoutIncident><Outlet /></DefaultLayoutIncident>}>
+            {routesIncident.map((route) => (
               <Route key={route.path} path={route.path} element={<route.component />} />
             ))}
           </Route>

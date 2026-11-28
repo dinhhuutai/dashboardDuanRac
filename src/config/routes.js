@@ -147,6 +147,14 @@ const routes = {
   projectView: '/project/p',                 // /project/p/:id?tab=overview|tasks|timeline|chat|files — chi tiết dự án; /project/p/:id/member/:userId — việc của 1 thành viên
   projectTask: '/project/task',              // /project/task/:taskId
 
+  // Module 19 — Quản lý sự cố (2026-11-28)
+  incident: '/incident',                     // danh sách sự cố ?view=all|team|mine|reported&status=open|new|…
+  incidentNew: '/incident/new',              // báo sự cố / ghi hộ; ?asset=<mã thiết bị> (tem QR dán trên máy)
+  incidentEdit: '/incident/edit',            // /incident/edit/:id — người xử lý sửa
+  incidentView: '/incident/t',               // /incident/t/:id — chi tiết + xử lý
+  incidentAssets: '/incident/assets',        // danh mục thiết bị; /incident/assets/:id — chi tiết + lịch sử + tem QR
+  incidentSettings: '/incident/settings',    // admin: nhóm xử lý, loại sự cố
+
 
   dryingCart: '/drying-cart',
 
