@@ -260,7 +260,7 @@ export function previewKind(f) {
 }
 
 function SheetView({ book }) {
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState(() => Math.min(book.activeIndex || 0, book.sheets.length - 1)); // trang tính đang mở lúc lưu
   const sheet = book.sheets[tab];
   return (
     <div className="flex h-full flex-col bg-white">
@@ -303,7 +303,9 @@ async function readSimpleSheets(buf) {
     const cols = rows.reduce((mx, x) => Math.max(mx, x.length), 0);
     return { name, rows, cols, cut: all.length > SHEET_MAX_ROWS || all.some((x) => x.length > SHEET_MAX_COLS) };
   });
-  return { sheets: sheets.length ? sheets : [{ name: "Sheet1", rows: [], cols: 0 }] };
+  // .xlsx: trang tính đang mở lúc lưu (workbookView@activeTab); .xls / .csv SheetJS không có → trang đầu
+  const activeIndex = Math.max(0, Math.min(sheets.length - 1, Number(wb.Workbook?.WBView?.[0]?.activeTab) || 0));
+  return sheets.length ? { sheets, activeIndex } : { sheets: [{ name: "Sheet1", rows: [], cols: 0 }], activeIndex: 0 };
 }
 
 /** Xem trước 1 tệp ngay trong trang (không rời đề xuất). Không xem được loại nào → nút tải về. */

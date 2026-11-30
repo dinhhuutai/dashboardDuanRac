@@ -1,8 +1,8 @@
 // Ô nhập cho 1 trường của mẫu đề xuất + hiển thị giá trị đã gửi
 // Trường bảng: tải file mẫu Excel / nhập từ Excel (form) và tải Excel (xem) — shared/tableExcel.js
-import { useRef, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Calculator, Check, Download, FileDown, FileSpreadsheet, Loader2, Plus, Trash2 } from "lucide-react";
-import { cn, confirmDialog, inputCls, toast } from "~/pagesForm/shared/ui";
+import { Button, Modal, cn, confirmDialog, inputCls, toast } from "~/pagesForm/shared/ui";
 import { UserPicker } from "./components";
 import { AttachmentPicker } from "./Attachments";
 import { cellText, columnSum, computeRow, displayValue, isComputed, isNumericCol, rowHasData } from "./fieldTypes";
@@ -54,10 +54,118 @@ function totalsOf(columns, rows) {
 
 const toolBtn = "inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:border-emerald-400 hover:bg-emerald-50 hover:text-emerald-800 disabled:opacity-50";
 
+const TYPE_SHORT = { text: "chữ", number: "số", currency: "số tiền", date: "ngày" };
+const EXACT_PICKED = 1000; // người dùng tự chọn cột → không gắn nhãn "gợi ý"
+
+/**
+ * Hộp "Ghép cột Excel" — hiện khi tiêu đề cột trong tệp không trùng hết tên cột của bảng (vd. tệp ghi "Số lượng", bảng là "SL"):
+ * mỗi cột của bảng chọn 1 cột Excel (đã đoán sẵn, kèm vài giá trị mẫu), đổi được trang tính / dòng tiêu đề, thấy trước số dòng sẽ nhập.
+ */
+function ImportMapDialog({ field: f, plan, X, current, onCancel, onDone }) {
+  const [sheet, setSheet] = useState(plan.sheet);
+  const [header, setHeader] = useState(plan.header);
+  const [map, setMap] = useState(plan.map);
+  const [score, setScore] = useState(plan.score);
+  const cols = (f.columns || []).filter((c) => c.type !== "formula");
+  const formulas = (f.columns || []).filter((c) => c.type === "formula");
+  const options = useMemo(() => X.columnOptions(plan, sheet, header), [X, plan, sheet, header]);
+  const heads = useMemo(() => X.headerChoices(plan, sheet), [X, plan, sheet]);
+  const result = useMemo(() => X.buildRows(f, plan, sheet, header, map), [X, f, plan, sheet, header, map]);
+  const reguess = (s, h) => { const m = X.autoMap(f, plan.sheets[s]?.all[h]); setMap(m.map); setScore(m.score); };
+  const pickSheet = (s) => { const h = X.bestHeader(f, plan, s); setSheet(s); setHeader(h); reguess(s, h); };
+  const pickHeader = (h) => { setHeader(h); reguess(sheet, h); };
+  const pickCol = (key, v) => {
+    const j = v === "" ? null : Number(v);
+    setMap((m) => {
+      const next = { ...m };
+      for (const k of Object.keys(next)) if (next[k] === j) delete next[k]; // 1 cột Excel chỉ vào 1 cột của bảng
+      if (j === null) delete next[key]; else next[key] = j;
+      return next;
+    });
+    setScore((s) => ({ ...s, [key]: j === null ? 0 : EXACT_PICKED }));
+  };
+  const n = result.rows.length;
+  const labelOf = (o) => `${o.letter} · ${o.title || "(không có tiêu đề)"}`;
+
+  return (
+    <Modal open title="Ghép cột Excel với bảng" size="lg" onClose={onCancel}
+      footer={(
+        <>
+          <Button variant="secondary" onClick={onCancel}>Huỷ</Button>
+          <Button disabled={!n} onClick={() => onDone(result)} data-import-confirm>
+            {!n ? "Chưa có dòng nào để nhập" : current ? `Nhập ${n} dòng (thay ${current} dòng đang có)` : `Nhập ${n} dòng`}
+          </Button>
+        </>
+      )}>
+      <div className="space-y-3 text-sm" data-import-map>
+        <p className="text-slate-600">
+          Tệp <b className="text-slate-800">{plan.fileName}</b> có tên cột khác với bảng. Kiểm tra từng cột bên dưới lấy từ cột nào của Excel
+          {" "}— ô <span className="rounded bg-amber-100 px-1 text-amber-800">vàng</span> là chưa tìm thấy, chọn tay nếu tệp có.
+        </p>
+        <div className="grid gap-2 sm:grid-cols-2">
+          {plan.sheets.length > 1 && (
+            <label className="block">
+              <span className="mb-1 block text-xs font-medium text-slate-500">Trang tính</span>
+              <select className={inputCls} value={sheet} onChange={(e) => pickSheet(Number(e.target.value))} aria-label="Trang tính">
+                {plan.sheets.map((s, i) => <option key={s.name} value={i}>{s.name}</option>)}
+              </select>
+            </label>
+          )}
+          <label className={cn("block", plan.sheets.length > 1 ? "" : "sm:col-span-2")}>
+            <span className="mb-1 block text-xs font-medium text-slate-500">Dòng tiêu đề (tên cột)</span>
+            <select className={inputCls} value={header} onChange={(e) => pickHeader(Number(e.target.value))} aria-label="Dòng tiêu đề">
+              {heads.map((x) => <option key={x.h} value={x.h}>{x.label}</option>)}
+            </select>
+          </label>
+        </div>
+        <div className="divide-y divide-slate-100 rounded-xl border border-slate-200">
+          {cols.map((c) => {
+            const j = map[c.key];
+            const has = Number.isInteger(j);
+            const o = has ? options.find((x) => x.j === j) : null;
+            const sc = score[c.key] || 0;
+            return (
+              <div key={c.key} className="grid gap-1.5 px-3 py-2.5 sm:grid-cols-[minmax(0,180px)_minmax(0,1fr)] sm:items-start sm:gap-3" data-map-col={c.label}>
+                <div className="pt-1.5">
+                  <span className="font-semibold text-slate-800">{c.label}</span>
+                  <span className="ml-1.5 text-xs text-slate-400">{TYPE_SHORT[c.type] || "chữ"}</span>
+                </div>
+                <div className="min-w-0">
+                  <select className={cn(inputCls, !has && "border-amber-300 bg-amber-50")} value={has ? j : ""} aria-label={`Cột Excel cho "${c.label}"`}
+                    onChange={(e) => pickCol(c.key, e.target.value)}>
+                    <option value="">— Không lấy (để trống cột này) —</option>
+                    {options.map((x) => <option key={x.j} value={x.j}>{labelOf(x)}</option>)}
+                  </select>
+                  <p className="mt-1 truncate text-xs text-slate-500">
+                    {!has ? <span className="text-amber-700">Chưa tìm thấy cột tương ứng trong tệp</span>
+                      : <>
+                        {sc >= EXACT_PICKED ? null : sc >= 96 ? <span className="mr-1.5 text-emerald-700">✓ trùng tên</span> : <span className="mr-1.5 text-blue-700">Gợi ý — kiểm lại</span>}
+                        {o?.samples.length ? `vd: ${o.samples.join(" · ")}` : "cột trống"}
+                      </>}
+                  </p>
+                </div>
+              </div>
+            );
+          })}
+          {formulas.map((c) => (
+            <p key={c.key} className="px-3 py-2 text-xs text-slate-500"><Calculator className="mr-1 inline h-3.5 w-3.5" /><b>{c.label}</b> tự tính — không cần cột Excel</p>
+          ))}
+        </div>
+        <p className={cn("rounded-lg px-3 py-2", n ? "bg-emerald-50 text-emerald-800" : "bg-amber-50 text-amber-800")} data-import-count>
+          {n ? <>Sẽ nhập <b>{n}</b> dòng{result.cut ? ` (bỏ ${result.cut} dòng vượt quá ${f.maxRows || 50} dòng)` : ""}.</>
+            : "Không có dòng nào có dữ liệu ở các cột đã chọn — kiểm tra lại dòng tiêu đề / cột."}
+          {result.bad.length > 0 && <span className="mt-1 block text-xs text-amber-700">{result.bad.length} ô không đọc được: {result.bad.slice(0, 3).join("; ")}{result.bad.length > 3 ? "…" : ""}</span>}
+        </p>
+      </div>
+    </Modal>
+  );
+}
+
 /** Thanh Excel trên ô nhập bảng: tải file mẫu + nhập từ Excel (thay nội dung bảng) */
 function TableExcelBar({ field: f, rows, onChange }) {
   const inputRef = useRef(null);
   const [busy, setBusy] = useState(null); // "template" | "import"
+  const [ask, setAsk] = useState(null); // { X, plan, current } → hộp ghép cột
   const run = async (kind, fn) => {
     setBusy(kind);
     try { await fn(await import("./tableExcel")); } catch (e) {
@@ -65,24 +173,34 @@ function TableExcelBar({ field: f, rows, onChange }) {
       toast.error(e.user ? e.message : kind === "import" ? "Không đọc được tệp Excel" : "Không tạo được tệp mẫu");
     } finally { setBusy(null); }
   };
-  const pick = (file) => file && run("import", async (X) => {
-    if (!/\.(xlsx|xls|csv)$/i.test(file.name)) { toast.error("Chọn tệp Excel (.xlsx)"); return; }
-    const r = await X.importTableFile(f, file);
-    if (!r.rows.length) { toast.error(`Tệp không có dòng nào có dữ liệu ở các cột: ${r.matched.join(", ")}`); return; }
-    const current = rows.filter((x) => rowHasData(f.columns || [], x)).length;
-    if (current && !(await confirmDialog({
-      title: "Nhập từ Excel",
-      message: `Thay ${current} dòng đang có bằng ${r.rows.length} dòng trong tệp "${file.name}"?`,
-      confirmText: "Thay nội dung",
-    }))) return;
+  const apply = (r) => {
     onChange(r.rows);
     const notes = [
-      r.missing.length ? `tệp không có cột: ${r.missing.join(", ")}` : "",
+      r.missing.length ? `để trống cột: ${r.missing.join(", ")}` : "",
       r.cut ? `bỏ ${r.cut} dòng vượt quá ${f.maxRows || 50} dòng` : "",
       r.bad.length ? `${r.bad.length} ô không đọc được (${r.bad.slice(0, 2).join("; ")}${r.bad.length > 2 ? "…" : ""})` : "",
     ].filter(Boolean);
     if (notes.length) toast.info(`Đã nhập ${r.rows.length} dòng — ${notes.join(" · ")}`);
     else toast.success(`Đã nhập ${r.rows.length} dòng từ Excel`);
+  };
+  const pick = (file) => file && run("import", async (X) => {
+    if (!/\.(xlsx|xlsm|xls|csv)$/i.test(file.name)) { toast.error("Chọn tệp Excel (.xlsx)"); return; }
+    const plan = await X.readTableFile(f, file);
+    const current = rows.filter((x) => rowHasData(f.columns || [], x)).length;
+    if (plan.exact) {
+      // tên cột trùng hết → nhập luôn như trước
+      const r = X.buildRows(f, plan, plan.sheet, plan.header, plan.map);
+      if (r.rows.length) {
+        if (current && !(await confirmDialog({
+          title: "Nhập từ Excel",
+          message: `Thay ${current} dòng đang có bằng ${r.rows.length} dòng trong tệp "${file.name}"?`,
+          confirmText: "Thay nội dung",
+        }))) return;
+        apply(r);
+        return;
+      }
+    }
+    setAsk({ X, plan, current });
   });
   return (
     <div className="mb-2 flex flex-wrap gap-2" data-table-excel={f.key}>
@@ -92,7 +210,11 @@ function TableExcelBar({ field: f, rows, onChange }) {
       <button type="button" className={toolBtn} disabled={!!busy} onClick={() => inputRef.current?.click()}>
         {busy === "import" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <FileSpreadsheet className="h-3.5 w-3.5 text-emerald-600" />} Nhập từ Excel
       </button>
-      <input ref={inputRef} type="file" hidden accept=".xlsx,.xls,.csv" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
+      <input ref={inputRef} type="file" hidden accept=".xlsx,.xlsm,.xls,.csv" onChange={(e) => { pick(e.target.files?.[0]); e.target.value = ""; }} />
+      {ask && (
+        <ImportMapDialog field={f} plan={ask.plan} X={ask.X} current={ask.current}
+          onCancel={() => setAsk(null)} onDone={(r) => { setAsk(null); apply(r); }} />
+      )}
     </div>
   );
 }

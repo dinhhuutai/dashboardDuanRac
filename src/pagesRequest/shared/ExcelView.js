@@ -5,12 +5,20 @@
 // chữ nhiều định dạng trong 1 ô, liên kết, ảnh chèn, đường lưới (tắt nếu tệp tắt), màu tab, mức phóng to của trang tính.
 // Chưa có: biểu đồ, hình vẽ (shape), định dạng có điều kiện → thông báo dưới trang tính.
 // .xls / .csv (ExcelJS không đọc được) → Attachments.js dùng bảng đơn giản của SheetJS.
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Minus, Plus } from "lucide-react";
+//
+// MỞ ĐÚNG CHỖ LƯU GẦN NHẤT (2026-11-30, người dùng yêu cầu giống Base): Excel ghi lúc lưu tệp trang tính đang mở
+// (workbookView@activeTab), ô đang chọn + vùng chọn (selection) và vị trí cuộn (topLeftCell) của từng trang tính
+// → mở xem trước vào thẳng trang tính đó, cuộn tới đúng chỗ, viền xanh ô đang chọn, tô nhạt vùng chọn.
+// Dòng / cột cố định (Freeze Panes) đứng yên khi cuộn như Excel. ExcelJS bỏ mất topLeftCell khi không cố định dòng
+// → tự đọc phần đầu XML của trang tính bằng JSZip (readViews).
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { Crosshair, Minus, Plus } from "lucide-react";
 import { cn } from "~/pagesForm/shared/ui";
 
 const LIMIT_ROWS = 1000;
 const LIMIT_COLS = 80;
+const POS_MAX_ROWS = 2000; // ô đang chọn nằm dưới dòng 1000 → đọc thêm tới đó (tối đa 2000 dòng)
+const POS_MAX_COLS = 150;
 const HEAD_W = 44; // cột số dòng
 const HEAD_H = 22; // dòng chữ cột A B C
 const EMU_PX = 9525;
@@ -182,10 +190,104 @@ const colName = (n) => {
   return s;
 };
 
+/* ------------------------------ Vị trí đã lưu ------------------------------ */
+/** "B57" → { r: 57, c: 2 }; "15" (dòng) / "B" (cột) cho vùng chọn cả dòng / cả cột */
+function parseRef(s, end) {
+  const m = /^\$?([A-Z]{0,3})\$?(\d*)$/i.exec(String(s || "").trim());
+  if (!m || (!m[1] && !m[2])) return null;
+  let c = 0;
+  for (const ch of m[1].toUpperCase()) c = c * 26 + (ch.charCodeAt(0) - 64);
+  return { r: m[2] ? Number(m[2]) : end ? 1048576 : 1, c: c || (end ? 16384 : 1) };
+}
+/** "A15:XFD15 C3" → [{ top, left, bottom, right }] */
+function parseSqref(s) {
+  return String(s || "").split(/\s+/).filter(Boolean).slice(0, 20).map((part) => {
+    const [a, b] = part.split(":");
+    const p = parseRef(a, false), q = b ? parseRef(b, true) : p;
+    if (!p || !q) return null;
+    return { top: Math.min(p.r, q.r), left: Math.min(p.c, q.c), bottom: Math.max(p.r, q.r), right: Math.max(p.c, q.c) };
+  }).filter(Boolean);
+}
+const attrsOf = (s) => {
+  const o = {};
+  for (const m of String(s || "").matchAll(/([\w:]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g)) o[m[1].replace(/^\w+:/, "")] = m[2] ?? m[3];
+  return o;
+};
+
+/** Phần đầu XML của 1 trang tính (tới <sheetData>) — không giải nén cả trang tính lớn chỉ để lấy sheetView */
+function readHead(file) {
+  return new Promise((resolve) => {
+    let s = "", done = false;
+    const end = (v) => { if (!done) { done = true; resolve(v); } };
+    try {
+      const st = file.internalStream("string");
+      st.on("data", (chunk) => {
+        if (done) return;
+        s += chunk;
+        const i = s.search(/<(?:\w+:)?sheetData[\s>/]/);
+        if (i >= 0) { st.pause(); end(s.slice(0, i)); } else if (s.length > 2e6) { st.pause(); end(s); }
+      }).on("error", () => end(s)).on("end", () => end(s)).resume();
+    } catch { end(""); }
+  });
+}
+
+/** <sheetView> đầu tiên → { topLeft, active, ranges, frozenRows, frozenCols } */
+function sheetViewOf(head) {
+  const m = /<(?:\w+:)?sheetView\b([^>]*?)(\/>|>([\s\S]*?)<\/(?:\w+:)?sheetView>)/.exec(head);
+  if (!m) return null;
+  const sv = attrsOf(m[1]);
+  const inner = m[3] || "";
+  const pm = /<(?:\w+:)?pane\b([^>]*)>/.exec(inner);
+  const pane = pm ? attrsOf(pm[1]) : null;
+  const frozen = !!pane && (pane.state === "frozen" || pane.state === "frozenSplit");
+  const sels = [...inner.matchAll(/<(?:\w+:)?selection\b([^>]*)>/g)].map((x) => attrsOf(x[1]));
+  const activePane = pane?.activePane || "topLeft";
+  const sel = sels.find((x) => (x.pane || "topLeft") === activePane) || sels[sels.length - 1] || null;
+  const active = parseRef(sel?.activeCell) || parseRef(sel?.sqref?.split(/[\s:]/)[0]) || { r: 1, c: 1 };
+  const ranges = parseSqref(sel?.sqref || sel?.activeCell);
+  const frozenRows = frozen ? Math.max(0, parseInt(pane.ySplit || "0", 10) || 0) : 0;
+  const frozenCols = frozen ? Math.max(0, parseInt(pane.xSplit || "0", 10) || 0) : 0;
+  // cố định dòng/cột: vị trí cuộn là ô góc trái-trên của vùng cuộn (pane@topLeftCell); bình thường: sheetView@topLeftCell
+  const topLeft = parseRef(frozen ? pane.topLeftCell : sv.topLeftCell) || (frozen ? { r: frozenRows + 1, c: frozenCols + 1 } : { r: 1, c: 1 });
+  return { topLeft, active, ranges: ranges.length ? ranges : [{ top: active.r, left: active.c, bottom: active.r, right: active.c }], frozenRows, frozenCols };
+}
+
+/** Trang tính đang mở lúc lưu + vị trí đã lưu của từng trang tính (theo tên). Lỗi → null (mở trang đầu như cũ) */
+async function readViews(buf) {
+  const { default: JSZip } = await import("jszip");
+  const zip = await JSZip.loadAsync(buf);
+  const wbXml = await zip.file("xl/workbook.xml")?.async("string");
+  if (!wbXml) return null;
+  const relsXml = (await zip.file("xl/_rels/workbook.xml.rels")?.async("string")) || "";
+  const rels = new Map([...relsXml.matchAll(/<(?:\w+:)?Relationship\b([^>]*)>/g)].map((x) => { const a = attrsOf(x[1]); return [a.Id, a.Target]; }));
+  const bv = /<(?:\w+:)?workbookView\b([^>]*)>/.exec(wbXml);
+  const activeTab = parseInt(attrsOf(bv?.[1]).activeTab || "0", 10) || 0;
+  // Đọc tên bằng DOMParser để giải mã &amp; … đúng như ExcelJS
+  const doc = new DOMParser().parseFromString(wbXml, "application/xml");
+  const list = [...doc.getElementsByTagNameNS("*", "sheet")].map((el) => {
+    const rid = [...el.attributes].find((a) => a.localName === "id")?.value;
+    return { name: el.getAttribute("name"), target: rels.get(rid) };
+  });
+  const byName = {};
+  await Promise.all(list.map(async ({ name, target }) => {
+    if (!target) return;
+    const path = target.startsWith("/") ? target.slice(1) : `xl/${target}`.replace(/[^/]+\/\.\.\//g, "");
+    const file = zip.file(path);
+    if (!file) return;
+    const v = sheetViewOf(await readHead(file));
+    if (v) byName[name] = v;
+  }));
+  return { activeName: list[activeTab]?.name ?? null, byName };
+}
+
 /* ------------------------------ Đọc tệp ------------------------------ */
 /** ArrayBuffer .xlsx → mô hình hiển thị (chỉ dữ liệu thuần, không giữ đối tượng ExcelJS) */
 export async function parseWorkbook(buf) {
-  const [{ default: ExcelJS }, XLSX] = await Promise.all([import("exceljs"), import("xlsx").catch(() => null)]);
+  const [{ default: ExcelJS }, XLSX, views] = await Promise.all([
+    import("exceljs"),
+    import("xlsx").catch(() => null),
+    readViews(buf).catch(() => null), // không đọc được vị trí → vẫn xem được tệp
+  ]);
   const SSF = XLSX?.SSF || XLSX?.default?.SSF || null;
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buf);
@@ -193,18 +295,27 @@ export async function parseWorkbook(buf) {
   const sheets = [];
   wb.eachSheet((ws) => {
     if (ws.state && ws.state !== "visible") return;
-    sheets.push(parseSheet(ws, wb, color, SSF));
+    sheets.push(parseSheet(ws, wb, color, SSF, views?.byName?.[ws.name] || null));
   });
-  return { sheets };
+  const activeIndex = Math.max(0, sheets.findIndex((s) => s.name === views?.activeName));
+  return { sheets, activeIndex };
 }
 
-function parseSheet(ws, wb, color, SSF) {
+function parseSheet(ws, wb, color, SSF, saved) {
   const view = ws.views?.[0] || {};
   const props = ws.properties || {};
   const defW = props.defaultColWidth || 8.43;
   const defH = props.defaultRowHeight || 15;
   const allRows = ws.rowCount || 0, allCols = ws.columnCount || 0;
-  const nRows = Math.min(allRows, LIMIT_ROWS), nCols = Math.min(allCols, LIMIT_COLS);
+  // ô đang chọn / vị trí cuộn nằm ngoài 1000 dòng × 80 cột đầu → đọc rộng ra để vẫn tới được (có giới hạn)
+  const wantR = Math.max(saved?.active.r || 0, saved?.topLeft.r || 0);
+  const wantC = Math.max(saved?.active.c || 0, saved?.topLeft.c || 0);
+  const capR = Math.max(LIMIT_ROWS, Math.min(POS_MAX_ROWS, wantR + 60));
+  const capC = Math.max(LIMIT_COLS, Math.min(POS_MAX_COLS, wantC + 10));
+  // ô đang chọn có thể là ô trống ngay dưới / cạnh dữ liệu → vẫn dựng tới ô đó
+  const keepR = saved && saved.active.r <= capR ? saved.active.r : 0;
+  const keepC = saved && saved.active.c <= capC ? saved.active.c : 0;
+  const nRows = Math.min(Math.max(allRows, keepR), capR), nCols = Math.min(Math.max(allCols, keepC), capC);
 
   // ô gộp
   const merges = Object.values(ws._merges || {}).map((m) => m.model || m).filter((m) => m && m.top);
@@ -248,7 +359,9 @@ function parseSheet(ws, wb, color, SSF) {
       lastCol = Math.max(lastCol, Math.min(nCols, (tl.nativeCol ?? 0) + 1));
     }
   } catch { /* tệp có ảnh lỗi → bỏ ảnh */ }
+  if (lastRow && lastCol && keepR && keepC) { lastRow = Math.max(lastRow, keepR); lastCol = Math.max(lastCol, keepC); }
 
+  const frozenRows = Math.min(saved?.frozenRows || 0, lastRow), frozenCols = Math.min(saved?.frozenCols || 0, lastCol);
   const cols = [];
   for (let c = 1; c <= lastCol; c++) {
     const col = ws.getColumn(c);
@@ -257,8 +370,13 @@ function parseSheet(ws, wb, color, SSF) {
   const rows = [];
   for (let r = 1; r <= lastRow; r++) {
     const row = ws.getRow(r);
-    rows.push({ r, height: row.hidden ? 0 : rowPx(row.height || defH), fixed: !!row.height, hidden: !!row.hidden });
+    // dòng cố định: chiều cao đúng như tệp (không giãn theo chữ) → vị trí đứng yên tính sẵn được
+    rows.push({ r, height: row.hidden ? 0 : rowPx(row.height || defH), fixed: !!row.height || r <= frozenRows, hidden: !!row.hidden });
   }
+  // dòng / cột cố định: khoảng cách tới mép trên / trái của vùng đứng yên (px, chưa nhân phóng to)
+  let frozenH = 0, frozenW = 0;
+  for (const x of rows) if (x.r <= frozenRows && !x.hidden) { x.stick = frozenH; frozenH += x.height; }
+  for (const x of cols) if (x.c <= frozenCols && !x.hidden) { x.stick = frozenW; frozenW += x.width; }
   const colW = new Map(cols.map((x) => [x.c, x.width]));
   const rowH = new Map(rows.map((x) => [x.r, x.height]));
 
@@ -332,6 +450,14 @@ function parseSheet(ws, wb, color, SSF) {
     return { url: URL.createObjectURL(blob), left: p.x, top: p.y, width: Math.max(4, w || 100), height: Math.max(4, h || 100) };
   }).filter((x) => x.top < (rowTop[lastRow] || 0) + 400);
 
+  // ô đang chọn khi lưu (nằm trong ô gộp → ô chính của vùng gộp); chỉ giữ khi ô đó có trên trang đã dựng
+  let active = null;
+  if (saved && saved.active.r <= lastRow && saved.active.c <= lastCol) {
+    const k = coveredBy.get(`${saved.active.r}:${saved.active.c}`);
+    const [r, c] = (k || `${saved.active.r}:${saved.active.c}`).split(":").map(Number);
+    active = { r, c };
+  }
+
   return {
     name: ws.name,
     tabColor: color(props.tabColor),
@@ -344,9 +470,15 @@ function parseSheet(ws, wb, color, SSF) {
     cells,
     images,
     width: cols.reduce((a, x) => a + x.width, 0),
-    cut: allRows > LIMIT_ROWS || allCols > LIMIT_COLS,
+    cut: allRows > nRows || allCols > nCols,
+    limitRows: nRows, limitCols: nCols,
     empty: !lastRow || !lastCol,
     hasConditional: !!(ws.conditionalFormattings?.length),
+    // vị trí đã lưu
+    topLeft: saved ? saved.topLeft : null,
+    active,
+    ranges: active ? saved.ranges : [],
+    frozenRows, frozenCols, frozenH, frozenW,
   };
 }
 
@@ -364,8 +496,22 @@ function CellText({ content }) {
   return content.text;
 }
 
-function Sheet({ sheet, zoom }) {
+const SEL_GREEN = "#107c41"; // màu viền ô đang chọn của Excel
+const inRanges = (ranges, r, c) => ranges.some((g) => r >= g.top && r <= g.bottom && c >= g.left && c <= g.right);
+const HEAD_ON = "bg-emerald-100 font-semibold text-emerald-800"; // số dòng / chữ cột của vùng đang chọn
+const HEAD_OFF = "bg-slate-100 font-normal text-slate-500";
+
+/** sticky = { rows, cols }: dòng / cột cố định có đứng yên không (tắt khi vùng cố định chiếm quá nửa khung) */
+function Sheet({ sheet, zoom, sticky }) {
   const totalW = HEAD_W + sheet.width;
+  const ranges = sheet.ranges; // parseSheet luôn trả mảng
+  const act = sheet.active;
+  // chỉ tô nhạt khi chọn NHIỀU ô (1 ô thì chỉ viền xanh như Excel)
+  const multi = ranges.length > 1 || ranges.some((g) => g.bottom > g.top || g.right > g.left);
+  const selRows = useMemo(() => new Set(sheet.rows.filter((x) => ranges.some((g) => x.r >= g.top && x.r <= g.bottom)).map((x) => x.r)), [sheet, ranges]);
+  const selCols = useMemo(() => new Set(sheet.cols.filter((x) => ranges.some((g) => x.c >= g.left && x.c <= g.right)).map((x) => x.c)), [sheet, ranges]);
+  const stickRow = (row) => sticky.rows && row.stick !== undefined;
+  const stickCol = (col) => sticky.cols && col.stick !== undefined;
   return (
     <div className="relative inline-block min-w-full bg-white" style={{ zoom }}>
       <table className="select-text" style={{ borderCollapse: "separate", borderSpacing: 0, tableLayout: "fixed", width: totalW, fontFamily: 'Calibri, Carlito, Arial, sans-serif', fontSize: "14.67px", color: "#000" }}>
@@ -377,7 +523,8 @@ function Sheet({ sheet, zoom }) {
           <tr style={{ height: HEAD_H }}>
             <th className="sticky left-0 top-0 z-30 border-b border-r border-slate-300 bg-slate-100" />
             {sheet.cols.map((c) => (
-              <th key={c.c} className="sticky top-0 z-20 overflow-hidden border-b border-r border-slate-300 bg-slate-100 text-center text-[11px] font-normal text-slate-500" style={{ fontFamily: "system-ui, sans-serif" }}>
+              <th key={c.c} data-col={c.c} className={cn("sticky top-0 overflow-hidden border-b border-r border-slate-300 text-center text-[11px]", selCols.has(c.c) ? HEAD_ON : HEAD_OFF)}
+                style={{ fontFamily: "system-ui, sans-serif", zIndex: stickCol(c) ? 25 : 20, left: stickCol(c) ? HEAD_W + c.stick : undefined }}>
                 {colName(c.c)}
               </th>
             ))}
@@ -386,7 +533,8 @@ function Sheet({ sheet, zoom }) {
         <tbody>
           {sheet.rows.map((row) => (
             <tr key={row.r} style={{ height: row.height }}>
-              <th className="sticky left-0 z-10 border-b border-r border-slate-300 bg-slate-100 text-center text-[11px] font-normal text-slate-500" style={{ fontFamily: "system-ui, sans-serif" }}>{row.r}</th>
+              <th data-row={row.r} className={cn("sticky left-0 border-b border-r border-slate-300 text-center text-[11px]", selRows.has(row.r) ? HEAD_ON : HEAD_OFF)}
+                style={{ fontFamily: "system-ui, sans-serif", zIndex: stickRow(row) ? 15 : 10, top: stickRow(row) ? HEAD_H + row.stick : undefined }}>{row.r}</th>
               {sheet.cols.map((col) => {
                 const cell = sheet.cells.get(`${row.r}:${col.c}`);
                 if (!cell) return null; // ô nằm trong vùng gộp
@@ -401,9 +549,17 @@ function Sheet({ sheet, zoom }) {
                   overflow: cell.overflow ? "visible" : "hidden", lineHeight: 1.2,
                 };
                 if (a.rotate) { inner.writingMode = "vertical-rl"; inner.alignItems = "center"; if (a.rotate === "up") inner.transform = "rotate(180deg)"; }
+                const sr = stickRow(row), sc = stickCol(col);
+                const isActive = !!act && act.r === row.r && act.c === col.c;
+                const style = { ...cell.css, padding: 0, verticalAlign: "top", boxSizing: "border-box", overflow: cell.overflow ? "visible" : "hidden", position: cell.overflow ? "relative" : undefined };
+                if (sr || sc) {
+                  // ô thuộc dòng / cột cố định: đứng yên khi cuộn, nền trắng che phần cuộn bên dưới
+                  Object.assign(style, { position: "sticky", top: sr ? HEAD_H + row.stick : undefined, left: sc ? HEAD_W + col.stick : undefined, zIndex: sr && sc ? 7 : sr ? 6 : 5, background: cell.css.background || "#fff" });
+                }
+                if (isActive) style.boxShadow = `inset 0 0 0 2px ${SEL_GREEN}`;
+                else if (multi && inRanges(ranges, row.r, col.c)) style.boxShadow = "inset 0 0 0 9999px rgba(16, 124, 65, 0.12)";
                 return (
-                  <td key={col.c} rowSpan={rowSpan > 1 ? rowSpan : undefined} colSpan={colSpan > 1 ? colSpan : undefined}
-                    style={{ ...cell.css, padding: 0, verticalAlign: "top", boxSizing: "border-box", overflow: cell.overflow ? "visible" : "hidden", position: cell.overflow ? "relative" : undefined }}>
+                  <td key={col.c} data-cell={`${row.r}:${col.c}`} rowSpan={rowSpan > 1 ? rowSpan : undefined} colSpan={colSpan > 1 ? colSpan : undefined} style={style}>
                     <div style={inner}>{cell.content ? <span><CellText content={cell.content} /></span> : null}</div>
                   </td>
                 );
@@ -420,27 +576,120 @@ function Sheet({ sheet, zoom }) {
   );
 }
 
+/**
+ * Cuộn khung tới vị trí đã lưu của trang tính: topLeft = ô góc trái-trên lúc lưu (null = giữ chỗ đang cuộn),
+ * rồi bảo đảm ô đang chọn nằm trong phần nhìn thấy (điện thoại hẹp hơn cửa sổ Excel → đưa ô lên khoảng 1/3 khung).
+ * Đo bằng vị trí thật trong trang (đã tính phóng to + dòng / cột cố định).
+ */
+function placeView(sc, sheet, sticky, zoom, topLeft) {
+  const rowTh = (r) => sc.querySelector(`th[data-row="${r}"]`);
+  const colTh = (c) => sc.querySelector(`th[data-col="${c}"]`);
+  const isStuckRow = (r) => sticky.rows && r <= sheet.frozenRows;
+  const isStuckCol = (c) => sticky.cols && c <= sheet.frozenCols;
+  if (topLeft) {
+    sc.scrollTop = 0;
+    sc.scrollLeft = 0;
+    // dòng / cột đầu tiên cuộn được (sau dòng / cột cố định) đang nằm sát mép vùng đứng yên → lấy làm mốc 0
+    const firstRow = sheet.rows.find((x) => !isStuckRow(x.r)), firstCol = sheet.cols.find((x) => !isStuckCol(x.c));
+    const row = firstRow && sheet.rows.find((x) => x.r >= Math.max(topLeft.r, firstRow.r));
+    const col = firstCol && sheet.cols.find((x) => x.c >= Math.max(topLeft.c, firstCol.c));
+    const y = row && rowTh(row.r)?.getBoundingClientRect().top, y0 = firstRow && rowTh(firstRow.r)?.getBoundingClientRect().top;
+    const x = col && colTh(col.c)?.getBoundingClientRect().left, x0 = firstCol && colTh(firstCol.c)?.getBoundingClientRect().left;
+    if (y != null && y0 != null) sc.scrollTop = Math.max(0, y - y0);
+    if (x != null && x0 != null) sc.scrollLeft = Math.max(0, x - x0);
+  }
+  const a = sheet.active;
+  const el = a && sc.querySelector(`td[data-cell="${a.r}:${a.c}"]`);
+  if (!el) return null;
+  const b = sc.getBoundingClientRect(), r = el.getBoundingClientRect();
+  // mép dưới / phải của vùng đứng yên (chữ cột A B C + dòng cố định; số dòng + cột cố định)
+  const stuckTop = (HEAD_H + (sticky.rows ? sheet.frozenH : 0)) * zoom;
+  const stuckLeft = (HEAD_W + (sticky.cols ? sheet.frozenW : 0)) * zoom;
+  const top = r.top - b.top, left = r.left - b.left;
+  if (!isStuckRow(a.r) && (top < stuckTop || top + r.height > sc.clientHeight)) {
+    sc.scrollTop += top - stuckTop - Math.max(0, (sc.clientHeight - stuckTop - r.height) / 3);
+  }
+  if (!isStuckCol(a.c) && (left < stuckLeft || left + r.width > sc.clientWidth)) {
+    sc.scrollLeft += left - stuckLeft - Math.max(0, Math.min(80, (sc.clientWidth - stuckLeft - r.width) / 4));
+  }
+  return el;
+}
+
+/** nháy nền ô đang chọn để mắt bắt được ngay */
+function flash(el) {
+  try {
+    el.animate([{ backgroundColor: "rgba(16, 124, 65, 0.35)" }, { backgroundColor: "rgba(16, 124, 65, 0)" }], { duration: 1400, easing: "ease-out" });
+  } catch { /* trình duyệt cũ không có Web Animations */ }
+}
+
 export default function ExcelView({ book }) {
-  const [tab, setTab] = useState(0);
+  const [tab, setTab] = useState(() => Math.min(book.activeIndex || 0, Math.max(0, book.sheets.length - 1)));
   const sheet = book.sheets[tab] || book.sheets[0];
   const [zoom, setZoom] = useState(() => sheet?.zoom || 1);
+  const [size, setSize] = useState(null); // kích thước khung cuộn
   const scroller = useRef(null);
-  useEffect(() => { setZoom(sheet?.zoom || 1); if (scroller.current) scroller.current.scrollTo(0, 0); }, [sheet]);
+  const tabsRef = useRef(null);
+  const pending = useRef(true); // còn phải cuộn tới vị trí đã lưu của trang tính đang mở
+
+  // đo khung (đổi kích thước cửa sổ / xoay điện thoại → tính lại có cho dòng cố định đứng yên không)
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return undefined;
+    const update = () => setSize((s) => (s && s.w === el.clientWidth && s.h === el.clientHeight ? s : { w: el.clientWidth, h: el.clientHeight }));
+    update();
+    if (typeof ResizeObserver === "undefined") return undefined;
+    const ro = new ResizeObserver(update);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  // vùng cố định chiếm quá nửa khung (điện thoại) → cho cuộn như dòng thường, kẻo không còn chỗ xem dữ liệu
+  const sticky = useMemo(() => ({
+    rows: !!sheet && sheet.frozenRows > 0 && !!size && (HEAD_H + sheet.frozenH) * zoom <= size.h * 0.5,
+    cols: !!sheet && sheet.frozenCols > 0 && !!size && (HEAD_W + sheet.frozenW) * zoom <= size.w * 0.5,
+  }), [sheet, size, zoom]);
+
+  // đổi trang tính → về mức phóng to của trang tính đó + cuộn tới vị trí đã lưu
+  useLayoutEffect(() => {
+    setZoom(sheet?.zoom || 1);
+    pending.current = true;
+    // tab đang mở nằm khuất trong thanh tab (12 tháng trên điện thoại) → kéo vào giữa
+    const bar = tabsRef.current, btn = bar?.children[tab];
+    if (bar && btn) bar.scrollLeft = Math.max(0, btn.offsetLeft - (bar.clientWidth - btn.offsetWidth) / 2);
+  }, [sheet, tab]);
+
+  useLayoutEffect(() => {
+    const sc = scroller.current;
+    if (!pending.current || !sheet || !size || !sc || sheet.empty) return;
+    if (zoom !== (sheet.zoom || 1)) return; // chờ lần dựng với đúng mức phóng to
+    pending.current = false;
+    const el = placeView(sc, sheet, sticky, zoom, sheet.topLeft || { r: 1, c: 1 });
+    if (el && !(sheet.active.r === 1 && sheet.active.c === 1)) flash(el);
+  }, [sheet, zoom, size, sticky]);
+
+  const goActive = useCallback(() => {
+    const sc = scroller.current;
+    if (!sc || !sheet?.active) return;
+    const el = placeView(sc, sheet, sticky, zoom, null);
+    if (el) flash(el);
+  }, [sheet, sticky, zoom]);
+
   const pct = Math.round(zoom * 100);
   const notes = useMemo(() => [
-    sheet?.cut && `Chỉ hiện ${LIMIT_ROWS} dòng × ${LIMIT_COLS} cột đầu`,
+    sheet?.cut && `Chỉ hiện ${sheet.limitRows || LIMIT_ROWS} dòng × ${sheet.limitCols || LIMIT_COLS} cột đầu`,
     sheet?.hasConditional && "Định dạng có điều kiện không hiện",
   ].filter(Boolean), [sheet]);
+  const activeAddr = sheet?.active ? `${colName(sheet.active.c)}${sheet.active.r}` : null;
 
   if (!sheet) return <p className="p-6 text-center text-sm text-slate-400">Tệp không có trang tính nào đang hiện</p>;
   return (
-    <div className="flex h-full flex-col bg-white" data-excel-view>
+    <div className="flex h-full flex-col bg-white" data-excel-view data-active-sheet={sheet.name}>
       <div ref={scroller} className="min-h-0 flex-1 overflow-auto bg-white">
-        {sheet.empty ? <p className="p-6 text-center text-sm text-slate-400">Trang tính trống</p> : <Sheet sheet={sheet} zoom={zoom} />}
+        {sheet.empty ? <p className="p-6 text-center text-sm text-slate-400">Trang tính trống</p> : <Sheet sheet={sheet} zoom={zoom} sticky={sticky} />}
       </div>
-      {/* thanh dưới như Excel: tab trang tính (có màu tab) + phóng to/thu nhỏ */}
+      {/* thanh dưới như Excel: tab trang tính (có màu tab) + ô đang chọn khi lưu + phóng to/thu nhỏ */}
       <div className="flex shrink-0 items-center gap-2 border-t border-slate-300 bg-slate-100 px-2 py-1">
-        <div className="flex min-w-0 flex-1 gap-0.5 overflow-x-auto">
+        <div ref={tabsRef} className="relative flex min-w-0 flex-1 gap-0.5 overflow-x-auto">
           {book.sheets.map((s, i) => (
             <button key={`${s.name}${i}`} type="button" onClick={() => setTab(i)}
               className={cn("shrink-0 rounded-b-md border-b-[3px] px-3 py-1 text-xs", i === tab ? "bg-white font-semibold text-emerald-700 shadow-sm" : "text-slate-600 hover:bg-white/60")}
@@ -449,6 +698,13 @@ export default function ExcelView({ book }) {
             </button>
           ))}
         </div>
+        {activeAddr && activeAddr !== "A1" && (
+          <button type="button" onClick={goActive} data-goto-active
+            className="inline-flex shrink-0 items-center gap-1 rounded-md border border-emerald-300 bg-white px-2 py-0.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-50"
+            title="Ô đang chọn khi lưu tệp lần cuối — bấm để quay lại">
+            <Crosshair className="h-3.5 w-3.5" /> {activeAddr}
+          </button>
+        )}
         {notes.length > 0 && <span className="hidden text-[11px] text-amber-700 sm:inline">{notes.join(" · ")} — tải về để xem đủ</span>}
         <div className="flex shrink-0 items-center gap-1 text-xs text-slate-600">
           <button type="button" className="rounded p-1 hover:bg-white" onClick={() => setZoom((z) => Math.max(0.3, Math.round((z - 0.1) * 10) / 10))} title="Thu nhỏ"><Minus className="h-3.5 w-3.5" /></button>
