@@ -3,6 +3,9 @@
 // (họ tên, email, tên viết tắt kiểu Base), NHÓM Base với mẫu đề xuất và từng NHÃN với trường của mẫu theo tên.
 // Admin xem lại / sửa khớp → bấm Nhập: gửi từng phần 50 dòng (thanh tiến trình). Nhập lại cùng tệp không tạo trùng.
 // Lịch sử nhập + hoàn tác ở cuối trang. Cần sql/12.
+// CẬP NHẬT (2026-11-30): đề xuất đã nhập mà trên Base đã đổi (vd. lúc nhập còn chờ duyệt, nay đã duyệt xong) → chọn
+// "Cập nhật": bản cũ trên NOIBO bị xoá, nhập bản mới theo tệp (hoàn tác lần nhập → khôi phục bản cũ).
+// Bản cũ đã có bước duyệt thì nút Xoá thường không xoá được — đây là cách thay nó bằng bản mới nhất.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -29,6 +32,8 @@ const HOW = {
   manual: ["Chọn tay", "blue"],
 };
 const BATCH_STATUS = { running: ["Chưa xong", "amber"], done: ["Đã nhập", "green"], undone: ["Đã hoàn tác", "slate"] };
+// bộ lọc danh sách: "update" = đề xuất đã nhập mà Base đã đổi + đề xuất đang chọn cập nhật
+const rowMatch = (r, f) => (f === "all" ? true : f === "warn" ? r.warnings.length > 0 : f === "update" ? r.replace || !!r.existing?.changed : r.state === f);
 
 const pad = (n) => String(n).padStart(2, "0");
 const cellText = (c) => (c instanceof Date
@@ -316,7 +321,7 @@ function HistoryCard({ batches, error, onReload, onUndo, undoing }) {
                   )}
                 </div>
                 {b.status !== "undone" && b.currentCount > 0 && (
-                  <Button size="sm" variant="secondary" icon={Undo2} loading={undoing === b.batchId} onClick={() => onUndo(b)}>Hoàn tác</Button>
+                  <Button size="sm" variant="secondary" icon={Undo2} loading={undoing === b.batchId} onClick={() => onUndo(b)} data-undo={b.batchId}>Hoàn tác</Button>
                 )}
               </li>
             );
@@ -331,7 +336,7 @@ function HistoryCard({ batches, error, onReload, onUndo, undoing }) {
 export default function BaseImport() {
   const [file, setFile] = useState(null); // { name, sheets, sheet }
   const [reading, setReading] = useState(false);
-  const [settings, setSettings] = useState({ people: {}, groups: {}, pendingMode: "continue" });
+  const [settings, setSettings] = useState({ people: {}, groups: {}, pendingMode: "continue", replace: [] });
   const [analysis, setAnalysis] = useState(null);
   const [analyzing, setAnalyzing] = useState(false);
   const [error, setError] = useState(null);
@@ -391,7 +396,7 @@ export default function BaseImport() {
       // Base xuất "Tất cả" + các trang lọc theo trạng thái, nhưng "Tất cả" có thể THIẾU dòng → mặc định bản gộp mọi trang
       const sheets = found.length > 1 ? [mergeSheets(found), ...found] : found;
       setFile({ name: f.name, sheets, sheet: 0 });
-      setSettings({ people: {}, groups: {}, pendingMode: "continue" });
+      setSettings({ people: {}, groups: {}, pendingMode: "continue", replace: [] });
     } catch (e) {
       console.error(e);
       toast.error("Không đọc được tệp Excel");
@@ -402,19 +407,30 @@ export default function BaseImport() {
 
   const setPerson = (base, id) => setSettings((s) => ({ ...s, people: { ...s.people, [base]: id } }));
   const setGroup = (name, patch) => setSettings((s) => ({ ...s, groups: { ...s.groups, [name]: { ...(s.groups[name] || {}), ...patch } } }));
+  // cập nhật đề xuất đã nhập = thay bản cũ trên NOIBO bằng bản theo tệp
+  const setReplace = (codes, on) => setSettings((s) => {
+    const cur = new Set(s.replace || []);
+    for (const c of codes) { if (on) cur.add(c); else cur.delete(c); }
+    return { ...s, replace: [...cur] };
+  });
+  const changedCodes = (analysis?.rows || []).filter((r) => r.state === "already" && r.existing?.changed).map((r) => r.code);
 
   const startImport = async () => {
     if (!analysis?.willCreate || !sheet) return;
+    const reps = analysis.rows.filter((r) => r.replace);
+    const touched = reps.filter((r) => r.existing?.touched);
     const okGo = await confirmDialog({
       title: "Nhập đề xuất từ Base",
       message: `Tạo ${analysis.willCreate} đề xuất trên NOIBO (giữ ngày tạo, trạng thái, người duyệt, ý kiến như trên Base).`
+        + (reps.length ? `\nTrong đó CẬP NHẬT ${reps.length} đề xuất đã nhập trước: bản cũ (${reps.slice(0, 5).map((r) => `#${r.existing.requestId}`).join(", ")}${reps.length > 5 ? "…" : ""}) bị xoá, thay bằng bản theo tệp.` : "")
+        + (touched.length ? `\n⚠ ${touched.length} bản cũ đã có thao tác trên NOIBO sau khi nhập (huỷ / duyệt / bình luận / tệp) — các thao tác đó không chuyển sang bản mới.` : "")
         + `${analysis.byStatus.pending && settings.pendingMode === "continue" ? "\nĐề xuất đang chờ sẽ hiện ở hộp \"Cần tôi duyệt\" của người tới lượt (không gửi thông báo)." : ""}`
-        + "\nNhập lại cùng tệp sau này không tạo trùng. Có thể hoàn tác ở mục Lịch sử nhập.",
+        + `\nNhập lại cùng tệp sau này không tạo trùng. Có thể hoàn tác ở mục Lịch sử nhập${reps.length ? " (khôi phục cả bản cũ)" : ""}.`,
       confirmText: `Nhập ${analysis.willCreate} đề xuất`,
     });
     if (!okGo) return;
     const rows = sheet.rows;
-    const state = { phase: "running", done: 0, total: rows.length, created: 0, duplicates: 0, warned: 0, skipped: [], createdTypes: [] };
+    const state = { phase: "running", done: 0, total: rows.length, created: 0, replaced: 0, duplicates: 0, warned: 0, skipped: [], createdTypes: [] };
     setRun({ ...state });
     try {
       const s = await rqApi.importStart({ header: sheet.header, rows, settings, fileName: file.name });
@@ -431,6 +447,7 @@ export default function BaseImport() {
         }
         state.done = Math.min(rows.length, i + part.length);
         state.created += r.created;
+        state.replaced += r.replaced || 0;
         state.duplicates += r.duplicates;
         state.warned += r.warned;
         state.skipped.push(...r.skipped);
@@ -438,9 +455,10 @@ export default function BaseImport() {
       }
       await rqApi.importFinish(s.batchId);
       setRun({ ...state, phase: "done" });
-      toast.success(`Đã nhập ${state.created} đề xuất`);
+      toast.success(`Đã nhập ${state.created} đề xuất${state.replaced ? ` (cập nhật ${state.replaced})` : ""}`);
       refreshCounts();
-      setSettings((x) => ({ ...x })); // phân tích lại → các đề xuất vừa nhập thành "đã nhập trước"
+      // phân tích lại → các đề xuất vừa nhập thành "đã nhập trước"; bỏ chọn cập nhật (kẻo thay luôn bản vừa nhập)
+      setSettings((x) => ({ ...x, replace: [] }));
     } catch (e) {
       setRun({ ...state, phase: "error", message: errorMessage(e) });
     } finally {
@@ -451,7 +469,7 @@ export default function BaseImport() {
   const undo = async (b) => {
     const okGo = await confirmDialog({
       title: `Hoàn tác lần nhập #${b.batchId}`,
-      message: `Xoá ${b.currentCount} đề xuất đã nhập ở lần này (kể cả đề xuất đã duyệt trên Base).\nĐề xuất đã có người duyệt / bình luận / đính kèm SAU khi nhập được giữ lại.\nMẫu đề xuất tạo khi nhập không bị xoá. Sau khi hoàn tác có thể nhập lại tệp.`,
+      message: `Xoá ${b.currentCount} đề xuất đã nhập ở lần này (kể cả đề xuất đã duyệt trên Base).\nĐề xuất đã có người duyệt / bình luận / đính kèm SAU khi nhập được giữ lại.\nĐề xuất được CẬP NHẬT ở lần này: khôi phục lại bản cũ.\nMẫu đề xuất tạo khi nhập không bị xoá. Sau khi hoàn tác có thể nhập lại tệp.`,
       confirmText: "Hoàn tác",
       danger: true,
     });
@@ -459,10 +477,10 @@ export default function BaseImport() {
     setUndoing(b.batchId);
     try {
       const r = await rqApi.importUndo(b.batchId);
-      toast.success(`Đã xoá ${r.removed} đề xuất${r.kept ? ` — giữ lại ${r.kept} đề xuất đã có thao tác sau khi nhập` : ""}`);
+      toast.success(`Đã xoá ${r.removed} đề xuất${r.restored ? ` — khôi phục ${r.restored} bản cũ đã bị cập nhật` : ""}${r.kept ? ` — giữ lại ${r.kept} đề xuất đã có thao tác sau khi nhập` : ""}`);
       refreshCounts();
       loadHistory();
-      if (sheet) setSettings((x) => ({ ...x }));
+      if (sheet) setSettings((x) => ({ ...x, replace: [] }));
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -471,10 +489,10 @@ export default function BaseImport() {
   };
 
   const shownRows = useMemo(() => {
-    const list = (analysis?.rows || []).filter((r) => rowFilter === "all" || (rowFilter === "warn" ? r.warnings.length : r.state === rowFilter));
+    const list = (analysis?.rows || []).filter((r) => rowMatch(r, rowFilter));
     return showAll ? list : list.slice(0, 100);
   }, [analysis, rowFilter, showAll]);
-  const countOf = (f) => (analysis?.rows || []).filter((r) => (f === "warn" ? r.warnings.length : r.state === f)).length;
+  const countOf = (f) => (analysis?.rows || []).filter((r) => rowMatch(r, f)).length;
   const needSql = /sql\/12/.test(histError || "") || /sql\/12/.test(error || "");
   const running = run?.phase === "running";
 
@@ -550,6 +568,21 @@ export default function BaseImport() {
                 <InlineLoading active={analyzing} label="Đang kiểm tra lại…" />
               </p>
 
+              {/* ---- đề xuất đã nhập mà trên Base đã đổi → cập nhật (thay bản cũ) ---- */}
+              {(changedCodes.length > 0 || analysis.willReplace > 0) && (
+                <div className="flex flex-wrap items-center gap-2 rounded-xl border border-blue-200 bg-blue-50/60 px-4 py-3 text-sm text-blue-900" data-import-changed>
+                  <RefreshCw className="h-4 w-4 shrink-0" />
+                  <span className="min-w-0 flex-1">
+                    {changedCodes.length > 0 && <><b>{changedCodes.length}</b> đề xuất đã nhập trước đây nhưng trên Base đã khác (vd. lúc nhập còn chờ duyệt, nay đã duyệt xong). </>}
+                    {analysis.willReplace > 0
+                      ? <>Sẽ <b>cập nhật {analysis.willReplace}</b> đề xuất: bản cũ trên NOIBO bị xoá, thay bằng bản theo tệp này.</>
+                      : <>Bấm <b>Cập nhật</b> để thay bản cũ trên NOIBO bằng bản mới nhất (bản cũ bị xoá — kể cả đã có bước duyệt).</>}
+                  </span>
+                  {changedCodes.length > 0 && <Button size="sm" variant="secondary" icon={RefreshCw} onClick={() => setReplace(changedCodes, true)}>Cập nhật tất cả {changedCodes.length}</Button>}
+                  <Button size="sm" variant="secondary" onClick={() => { setRowFilter("update"); setShowAll(false); }}>Xem danh sách</Button>
+                </div>
+              )}
+
               <PeopleCard people={analysis.people} info={analysis.userInfo} settings={settings} setPerson={setPerson} />
 
               {analysis.groups.map((g) => (
@@ -574,7 +607,7 @@ export default function BaseImport() {
               <Card title="Danh sách đề xuất trong tệp" bodyClass="p-0"
                 actions={(
                   <div className="flex gap-1">
-                    {[["skip", "Bỏ qua"], ["warn", "Có lưu ý"], ["ok", "Sẽ nhập"], ["already", "Đã nhập"], ["all", "Tất cả"]].map(([k, label]) => (
+                    {[["skip", "Bỏ qua"], ["warn", "Có lưu ý"], ["ok", "Sẽ nhập"], ["already", "Đã nhập"], ["update", "Cập nhật"], ["all", "Tất cả"]].map(([k, label]) => (
                       <button key={k} type="button" onClick={() => { setRowFilter(k); setShowAll(false); }}
                         className={cn("rounded-full px-2.5 py-0.5 text-xs", rowFilter === k ? "bg-blue-700 text-white" : "bg-slate-100 text-slate-600 hover:bg-slate-200")}>
                         {label} {k === "all" ? analysis.rows.length : countOf(k)}
@@ -595,6 +628,25 @@ export default function BaseImport() {
                             {r.reason || r.warnings.join(" · ")}
                           </span>
                         )}
+                        {r.existing && (
+                          <span className="flex basis-full flex-wrap items-center gap-1.5 pl-[92px] text-xs text-slate-600" data-existing={r.code}>
+                            <span>Trên NOIBO: <Link to={`${R.request}?box=all&id=${r.existing.requestId}`} className="font-semibold text-blue-700 hover:underline">#{r.existing.requestId}</Link></span>
+                            {r.existing.status && <StatusBadge status={r.existing.status} />}
+                            {r.existing.changed && r.existing.baseStatus && <><ArrowRight className="h-3 w-3" /> Base: <StatusBadge status={r.existing.baseStatus} /></>}
+                            {r.existing.touched && <span className="text-amber-700">· đã có thao tác trên NOIBO sau khi nhập</span>}
+                            {r.replace ? (
+                              <>
+                                <b className="text-emerald-700">· Sẽ cập nhật: xoá #{r.existing.requestId}, nhập bản theo tệp</b>
+                                <button type="button" className="font-medium text-slate-500 hover:underline" onClick={() => setReplace([r.code], false)}>Bỏ</button>
+                              </>
+                            ) : r.state === "already" && (
+                              <button type="button" data-replace={r.code} onClick={() => setReplace([r.code], true)}
+                                className="inline-flex items-center gap-1 rounded-md border border-blue-300 bg-white px-2 py-0.5 font-medium text-blue-700 hover:bg-blue-50">
+                                <RefreshCw className="h-3 w-3" /> Cập nhật
+                              </button>
+                            )}
+                          </span>
+                        )}
                       </li>
                     ))}
                   </ul>
@@ -612,7 +664,7 @@ export default function BaseImport() {
                       {run.phase === "running" && <Loader2 className="h-4 w-4 animate-spin text-blue-600" />}
                       {run.phase === "done" && <CheckCircle2 className="h-4 w-4 text-emerald-600" />}
                       {run.phase === "error" && <AlertTriangle className="h-4 w-4 text-red-600" />}
-                      <b className="text-slate-800">{run.phase === "running" ? `Đang nhập… ${run.done}/${run.total} dòng` : run.phase === "done" ? `Đã nhập xong: tạo ${run.created} đề xuất` : "Nhập bị dừng"}</b>
+                      <b className="text-slate-800">{run.phase === "running" ? `Đang nhập… ${run.done}/${run.total} dòng` : run.phase === "done" ? `Đã nhập xong: tạo ${run.created} đề xuất${run.replaced ? ` (cập nhật ${run.replaced})` : ""}` : "Nhập bị dừng"}</b>
                       <span className="text-slate-500">
                         {run.phase !== "done" && `đã tạo ${run.created}`}{run.duplicates ? ` · trùng (đã có) ${run.duplicates}` : ""}{run.skipped.length ? ` · bỏ qua ${run.skipped.length}` : ""}{run.warned ? ` · có lưu ý ${run.warned}` : ""}
                       </span>
@@ -638,7 +690,7 @@ export default function BaseImport() {
                   <div className="flex flex-wrap items-center gap-3">
                     <p className="min-w-0 flex-1 text-sm text-slate-600">
                       {analysis.willCreate
-                        ? <>Sẽ tạo <b className="text-slate-900">{analysis.willCreate}</b> đề xuất{analysis.skipped ? <>, bỏ qua <b>{analysis.skipped}</b></> : ""}{analysis.warned ? <> · {analysis.warned} đề xuất có lưu ý (xem danh sách)</> : ""}.</>
+                        ? <>Sẽ tạo <b className="text-slate-900">{analysis.willCreate}</b> đề xuất{analysis.willReplace ? <> (trong đó <b>cập nhật {analysis.willReplace}</b> đề xuất đã nhập)</> : ""}{analysis.skipped ? <>, bỏ qua <b>{analysis.skipped}</b></> : ""}{analysis.warned ? <> · {analysis.warned} đề xuất có lưu ý (xem danh sách)</> : ""}.</>
                         : "Không có đề xuất nào để nhập."}
                     </p>
                     <Button icon={FileUp} disabled={!analysis.willCreate || analyzing || needSql} onClick={startImport}>Nhập {analysis.willCreate || ""} đề xuất</Button>
