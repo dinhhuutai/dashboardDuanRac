@@ -8,7 +8,8 @@ import { useRq } from "../shared/store";
 import RequestList, { BOX_TITLE } from "./RequestList";
 import RequestDetail from "./RequestDetail";
 
-const FILTER_KEYS = ["status", "typeId", "groupId", "departmentId", "q", "from", "to"];
+// page = trang đang xem (phân trang, 2026-12-01) — đổi bộ lọc khác thì về trang 1
+const FILTER_KEYS = ["status", "typeId", "groupId", "departmentId", "q", "from", "to", "page"];
 
 export default function RequestHome() {
   const [params, setParams] = useSearchParams();
@@ -30,12 +31,14 @@ export default function RequestHome() {
   const setFilter = useCallback((patch) => {
     setParams((prev) => {
       const next = new URLSearchParams(prev);
+      // lọc / tìm khác → danh sách khác → về trang 1 (trừ khi chính là lệnh chuyển trang)
+      if (!("page" in patch)) next.delete("page");
       for (const [k, v] of Object.entries(patch)) {
-        if (v === null || v === undefined || v === "") next.delete(k);
+        if (v === null || v === undefined || v === "" || (k === "page" && Number(v) <= 1)) next.delete(k);
         else next.set(k, String(v));
       }
       return next;
-    }, { replace: true });
+    }, { replace: !("page" in patch) }); // chuyển trang = 1 bước lịch sử → nút Back của trình duyệt về trang trước
   }, [setParams]);
 
   const open = useCallback((rid) => {

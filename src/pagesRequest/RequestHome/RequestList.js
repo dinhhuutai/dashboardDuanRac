@@ -1,7 +1,10 @@
-// Danh sách đề xuất (khung trái): lọc theo trạng thái / mẫu / phòng ban / ngày, tìm kiếm, tải thêm,
+// Danh sách đề xuất (khung trái): lọc theo trạng thái / mẫu / phòng ban / ngày, tìm kiếm, PHÂN TRANG,
 // chọn nhiều để duyệt hàng loạt (hộp "Cần tôi duyệt").
+// Phân trang (2026-12-01, người dùng báo "Tất cả đề xuất" tải 1 lượt bị lag): trước đây cuộn tới cuối tự tải thêm 30 và
+// GIỮ mọi dòng đã tải → cuộn hết ~650 đề xuất là 650 dòng trong trang. Nay mỗi lần chỉ 1 trang (30 / 50 / 100 dòng — nhớ
+// trên máy), số trang nằm trên URL (?page=) → Back / gửi link đúng trang; đổi lọc / tìm → về trang 1.
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CheckSquare, Flag, Inbox, ListFilter, Loader2, MessageCircle, Paperclip, Search, X, Zap } from "lucide-react";
+import { CheckSquare, ChevronLeft, ChevronRight, Flag, Inbox, ListFilter, Loader2, MessageCircle, Paperclip, Search, X, Zap } from "lucide-react";
 import { Button, Refreshing, Skeleton, cn, inputCls, toast } from "~/pagesForm/shared/ui";
 import { errorMessage, rqApi } from "../shared/api";
 import { StatusBadge, UserAvatar } from "../shared/components";
@@ -19,7 +22,64 @@ export const BOX_TITLE = {
 const STATUS_TABS = [
   ["", "Tất cả"], ["pending", "Chờ duyệt"], ["approved", "Đã duyệt"], ["rejected", "Từ chối"], ["returned", "Cần bổ sung"], ["cancelled", "Đã huỷ"],
 ];
-const PAGE = 30;
+const PAGE_SIZES = [30, 50, 100]; // backend tối đa 100
+const SIZE_KEY = "rq_list_page_size";
+function savedPageSize() {
+  try { const n = Number(localStorage.getItem(SIZE_KEY)); return PAGE_SIZES.includes(n) ? n : PAGE_SIZES[0]; } catch { return PAGE_SIZES[0]; }
+}
+
+/** Số trang cần hiện: 1 … (trang hiện tại ± span) … cuối — "…" là chỗ bị lược */
+export function pageItems(page, pages, span = 1) {
+  const keep = new Set([1, pages]);
+  for (let p = page - span; p <= page + span; p++) if (p >= 1 && p <= pages) keep.add(p);
+  // gần đầu / cuối thì hiện liền (không để "1 … 3")
+  const list = [...keep].sort((a, b) => a - b);
+  const out = [];
+  list.forEach((p, i) => {
+    if (i && p - list[i - 1] === 2) out.push(p - 1);
+    else if (i && p - list[i - 1] > 2) out.push("…");
+    out.push(p);
+  });
+  return out;
+}
+
+/** Thanh phân trang dưới danh sách: "31–60 / 652" · ‹ 1 … 4 5 6 … 22 › · số dòng mỗi trang */
+function Pager({ page, pages, total, pageSize, onPage, onSize, busy }) {
+  const from = total ? (page - 1) * pageSize + 1 : 0;
+  const to = Math.min(total, page * pageSize);
+  const btn = "inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-2 text-sm font-medium disabled:cursor-not-allowed disabled:opacity-40";
+  return (
+    <nav className="flex shrink-0 items-center gap-2 border-t border-slate-200 bg-white px-3 py-1.5 md:px-5" aria-label="Phân trang" data-pager>
+      <span className="hidden text-xs text-slate-500 sm:inline">
+        <b className="font-semibold text-slate-700">{from.toLocaleString("vi-VN")}–{to.toLocaleString("vi-VN")}</b> / {total.toLocaleString("vi-VN")}
+      </span>
+      {busy && <Loader2 className="h-3.5 w-3.5 animate-spin text-blue-600" />}
+      <div className="ml-auto flex items-center gap-0.5">
+        <button type="button" className={cn(btn, "text-slate-600 hover:bg-slate-100")} disabled={page <= 1} onClick={() => onPage(page - 1)} aria-label="Trang trước" title="Trang trước">
+          <ChevronLeft className="h-4 w-4" />
+        </button>
+        {/* máy tính: số trang; điện thoại: "Trang 2/22" */}
+        <span className="hidden items-center gap-0.5 sm:flex">
+          {pageItems(page, pages, 2).map((p, i) => (p === "…"
+            ? <span key={`e${i}`} className="px-1 text-sm text-slate-400">…</span>
+            : (
+              <button key={p} type="button" onClick={() => onPage(p)} aria-current={p === page ? "page" : undefined}
+                className={cn(btn, p === page ? "bg-blue-600 text-white" : "text-slate-600 hover:bg-slate-100")}>
+                {p}
+              </button>
+            )))}
+        </span>
+        <span className="px-2 text-sm text-slate-600 sm:hidden">Trang <b className="text-slate-800">{page}</b>/{pages}</span>
+        <button type="button" className={cn(btn, "text-slate-600 hover:bg-slate-100")} disabled={page >= pages} onClick={() => onPage(page + 1)} aria-label="Trang sau" title="Trang sau">
+          <ChevronRight className="h-4 w-4" />
+        </button>
+      </div>
+      <select className="h-8 rounded-lg border border-slate-200 bg-white px-1.5 text-xs text-slate-600" value={pageSize} onChange={(e) => onSize(Number(e.target.value))} aria-label="Số dòng mỗi trang">
+        {PAGE_SIZES.map((n) => <option key={n} value={n}>{n} / trang</option>)}
+      </select>
+    </nav>
+  );
+}
 
 // Màn hình rộng: mỗi đề xuất 1 dòng chia cột (như bảng); điện thoại: thẻ gọn.
 const COLS = "md:grid md:grid-cols-[minmax(0,1fr)_minmax(160px,220px)_150px_minmax(150px,220px)_92px] md:items-center md:gap-4";
@@ -115,9 +175,8 @@ export default function RequestList({ box, filters, setFilter, selectedId, onOpe
   const dir = useRq((s) => s.dir);
   const [rows, setRows] = useState(null);
   const [total, setTotal] = useState(0);
-  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(savedPageSize);
   const [loading, setLoading] = useState(true);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [error, setError] = useState(null);
   const [q, setQ] = useState(filters.q || "");
   const [showFilters, setShowFilters] = useState(false);
@@ -125,7 +184,9 @@ export default function RequestList({ box, filters, setFilter, selectedId, onOpe
   const [picked, setPicked] = useState(() => new Set());
   const [bulkAction, setBulkAction] = useState(null);
   const seq = useRef(0);
-  const sentinel = useRef(null);
+  const scroller = useRef(null);
+  const page = Math.max(1, parseInt(filters.page, 10) || 1);
+  const pages = Math.max(1, Math.ceil(total / pageSize));
 
   const params = useMemo(() => ({
     box,
@@ -136,61 +197,50 @@ export default function RequestList({ box, filters, setFilter, selectedId, onOpe
     q: filters.q || undefined,
     from: filters.from || undefined,
     to: filters.to || undefined,
-    pageSize: PAGE,
-  }), [box, filters]);
+    page,
+    pageSize,
+  }), [box, filters, page, pageSize]);
 
   const load = useCallback(async (quiet) => {
     const my = ++seq.current;
     setLoading(true);
     if (!quiet) setError(null);
     try {
-      const d = await rqApi.list({ ...params, page: 1 }, quiet ? { silent: true } : undefined);
+      const d = await rqApi.list(params, quiet ? { silent: true } : undefined);
       if (my !== seq.current) return;
+      // trang vượt quá cuối (đề xuất vừa bị xoá / duyệt hết / link cũ) → về trang cuối còn dữ liệu
+      if (!d.rows.length && d.total > 0 && params.page > 1) {
+        setFilter({ page: Math.max(1, Math.ceil(d.total / params.pageSize)) });
+        return;
+      }
       setRows(d.rows);
       setTotal(d.total);
-      setPage(1);
     } catch (e) {
       if (my === seq.current && !quiet) setError(errorMessage(e, "Không tải được danh sách"));
     } finally {
       if (my === seq.current) setLoading(false);
     }
-  }, [params]);
+  }, [params, setFilter]);
 
   useEffect(() => { load(); }, [load]);
   useEffect(() => { setPicking(false); setPicked(new Set()); }, [box]);
+  // sang trang khác → lên đầu danh sách
+  useEffect(() => { scroller.current?.scrollTo?.(0, 0); }, [page, pageSize, box]);
   // URL đổi từ bên ngoài (ô tìm trên thanh trên) → cập nhật ô tìm; không đè chữ đang gõ (vd. dấu cách cuối)
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => { if ((filters.q || "") !== q.trim()) setQ(filters.q || ""); }, [filters.q]);
 
-  // có thay đổi (duyệt, gửi mới, huy hiệu đổi) → tải lại ngầm
+  // có thay đổi (duyệt, gửi mới, huy hiệu đổi) → tải lại ngầm ĐÚNG trang đang xem
   useEffect(() => rqEvents.on("changed", () => load(true)), [load]);
 
-  const more = useCallback(async () => {
-    if (loadingMore || !rows || rows.length >= total) return;
-    setLoadingMore(true);
-    try {
-      const d = await rqApi.list({ ...params, page: page + 1 });
-      setRows((xs) => {
-        const have = new Set(xs.map((x) => x.requestId));
-        return [...xs, ...d.rows.filter((x) => !have.has(x.requestId))];
-      });
-      setPage(page + 1);
-      setTotal(d.total);
-    } catch (e) {
-      toast.error(errorMessage(e));
-    } finally {
-      setLoadingMore(false);
-    }
-  }, [loadingMore, rows, total, params, page]);
-
-  // cuộn tới cuối → tự tải thêm
-  useEffect(() => {
-    const el = sentinel.current;
-    if (!el || !("IntersectionObserver" in window)) return;
-    const io = new IntersectionObserver((es) => es[0].isIntersecting && more(), { rootMargin: "200px" });
-    io.observe(el);
-    return () => io.disconnect();
-  }, [more]);
+  const goPage = useCallback((p) => { if (p !== page) setFilter({ page: p }); }, [page, setFilter]);
+  const changeSize = useCallback((n) => {
+    try { localStorage.setItem(SIZE_KEY, String(n)); } catch { /* chế độ riêng tư */ }
+    // giữ dòng đầu của trang đang xem trong trang mới
+    const first = (page - 1) * pageSize;
+    setPageSize(n);
+    setFilter({ page: Math.floor(first / n) + 1 });
+  }, [page, pageSize, setFilter]);
 
   // gõ tìm kiếm: chờ 350 ms rồi mới lọc
   useEffect(() => {
@@ -277,7 +327,7 @@ export default function RequestList({ box, filters, setFilter, selectedId, onOpe
       </div>
 
       {/* Danh sách */}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto">
         {error && !rows ? (
           <div className="p-6 text-center text-sm text-red-600">{error}<br /><button type="button" className="mt-2 font-medium underline" onClick={() => load()}>Thử lại</button></div>
         ) : !rows ? (
@@ -300,14 +350,14 @@ export default function RequestList({ box, filters, setFilter, selectedId, onOpe
                   picking={picking && r.myTurn} picked={picked.has(r.requestId)} onPick={pick} />
               ))}
             </ul>
-            <div ref={sentinel} className="py-4 text-center text-xs text-slate-400">
-              {loadingMore ? <span className="inline-flex items-center gap-1.5"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Đang tải thêm…</span>
-                : rows.length < total ? <button type="button" onClick={more} className="font-medium text-blue-700 hover:underline">Tải thêm</button>
-                : rows.length > 5 ? "Đã hết danh sách" : null}
-            </div>
           </Refreshing>
         )}
       </div>
+
+      {/* phân trang: chỉ khi có hơn 1 trang hoặc đang chọn số dòng khác mặc định */}
+      {rows && (total > pageSize || pageSize !== PAGE_SIZES[0]) && (
+        <Pager page={page} pages={pages} total={total} pageSize={pageSize} onPage={goPage} onSize={changeSize} busy={loading} />
+      )}
 
       {picking && (
         <div className="flex shrink-0 items-center gap-2 border-t border-slate-200 bg-white p-2">
