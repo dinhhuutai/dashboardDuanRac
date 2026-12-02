@@ -277,7 +277,8 @@ export default function RequestList({ box, filters, setFilter, selectedId, onOpe
       <div className="shrink-0 space-y-2 border-b border-slate-200 px-3 pb-2 pt-3 md:px-5">
         <div className="flex items-center gap-2">
           <h2 className="min-w-0 flex-1 truncate text-base font-bold text-slate-800">
-            {filters.groupId ? boot?.groups?.find((g) => String(g.groupId) === String(filters.groupId))?.name || "Nhóm" : BOX_TITLE[box]}
+            {filters.groupId ? boot?.groups?.find((g) => String(g.groupId) === String(filters.groupId))?.name || "Nhóm"
+              : box === "all" && !boot?.me?.isAdmin ? "Liên quan đến tôi" : BOX_TITLE[box]}
             <span className="ml-1.5 text-sm font-normal text-slate-400">{rows ? total : ""}</span>
           </h2>
           {loading && rows && <Loader2 className="h-4 w-4 animate-spin text-blue-600" />}

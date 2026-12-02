@@ -10,7 +10,7 @@ import {
   MessagesSquare, PieChart, Plus, Search, Send, Star, UserCog, X,
 } from "lucide-react";
 import config from "~/config";
-import ModuleShell from "~/components/ModuleShell";
+import ModuleShell, { useModuleRole } from "~/components/ModuleShell";
 import { Skeleton, cn, toast } from "~/pagesForm/shared/ui";
 import { errorMessage, rqApi } from "~/pagesRequest/shared/api";
 import { ensureBoot, ensureDirectory, refreshCounts, rqEvents, useRq } from "~/pagesRequest/shared/store";
@@ -21,12 +21,20 @@ import { preloadWhenIdle } from "~/utils/lazyPage";
 const R = config.routes;
 const PULSE_MS = 30000;
 
+/** Admin module 18? — theo bootstrap (đúng nhất); chưa tải xong thì theo quyền lúc đăng nhập để nhãn menu không nhấp nháy */
+function useIsRqAdmin() {
+  const boot = useRq((s) => s.boot);
+  const role = useModuleRole(18);
+  return boot ? !!boot.me?.isAdmin : role === "admin";
+}
+
 const BOXES = [
   { box: "inbox", label: "Cần tôi duyệt", icon: Inbox, count: "inbox", tone: "red" },
   { box: "mine", label: "Đề xuất của tôi", icon: Send, count: "returned", tone: "blue", countHint: "cần bổ sung" },
   { box: "processed", label: "Tôi đã xử lý", icon: CheckCheck },
   { box: "following", label: "Đang theo dõi", icon: Star },
-  { box: "all", label: "Tất cả đề xuất", icon: FileStack },
+  // quyền user của module chỉ xem được đề xuất mình gửi / duyệt / theo dõi (backend canViewExpr) → không ghi "Tất cả"
+  { box: "all", label: "Tất cả đề xuất", userLabel: "Liên quan đến tôi", icon: FileStack },
 ];
 const ADMIN = [
   { to: R.adminRequestTypes, label: "Mẫu đề xuất", icon: ClipboardCheck },
@@ -130,6 +138,7 @@ function Sidebar({ onNavigate }) {
   const [params] = useSearchParams();
   const boot = useRq((s) => s.boot);
   const counts = useRq((s) => s.counts);
+  const isAdmin = useIsRqAdmin();
   const isHome = pathname === R.request;
   const box = params.get("box") || "";
   const groupId = params.get("groupId") || "";
@@ -153,7 +162,7 @@ function Sidebar({ onNavigate }) {
           return (
             <Link key={b.box} to={`${R.request}?box=${b.box}`} onClick={onNavigate} className={item(active)}>
               <b.icon className="h-4 w-4 shrink-0" />
-              <span className="flex-1 truncate">{b.label}</span>
+              <span className="flex-1 truncate">{!isAdmin && b.userLabel ? b.userLabel : b.label}</span>
               {n > 0 && <CountBadge n={n} tone={b.tone} />}
             </Link>
           );
@@ -239,6 +248,7 @@ export default function DefaultLayoutRequest({ children }) {
   const boot = useRq((s) => s.boot);
   const bootError = useRq((s) => s.bootError);
   const counts = useRq((s) => s.counts);
+  const isAdmin = useIsRqAdmin();
   const [notifOpen, setNotifOpen] = useState(false);
   const [q, setQ] = useState(params.get("q") || "");
   const notifRef = useRef(null);
@@ -333,7 +343,7 @@ export default function DefaultLayoutRequest({ children }) {
         { to: `${R.request}?box=mine`, label: "Của tôi", icon: Send, active: onHome && box === "mine", badge: counts.returned },
         { to: R.requestNew, label: "Tạo đề xuất", icon: Plus, center: true },
         { to: R.requestChat, label: "Tin nhắn", icon: MessagesSquare, active: pathname.startsWith(R.requestChat), badge: counts.unreadChat },
-        { to: `${R.request}?box=all`, label: "Tất cả", icon: Layers, active: onHome && ["all", "following", "processed"].includes(box) },
+        { to: `${R.request}?box=all`, label: isAdmin ? "Tất cả" : "Liên quan", icon: Layers, active: onHome && ["all", "following", "processed"].includes(box) },
       ]}
       toasterPosition="bottom-[7.5rem] lg:bottom-6"
     >
