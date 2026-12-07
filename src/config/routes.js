@@ -156,6 +156,15 @@ const routes = {
   incidentSettings: '/incident/settings',    // admin: nhóm xử lý, loại sự cố
   incidentMap: '/incident/map',              // bản đồ xưởng: /incident/map/:id[?focus=assetId] · /incident/map/new · /incident/map/:id/edit
 
+  // Module 20 — Nhân sự (HRM) — tăng ca (2026-12-07)
+  hrm: '/hrm',                               // danh sách phiếu tăng ca ?box=all|mine|approve|confirm|report|worker&status=&from=&to=
+  hrOtNew: '/hrm/ot/new',                    // lập phiếu tăng ca; ?copy=<id> — chép từ phiếu cũ
+  hrOtEdit: '/hrm/ot/edit',                  // /hrm/ot/edit/:id — sửa / gửi lại
+  hrOtView: '/hrm/ot',                       // /hrm/ot/:id — chi tiết + duyệt + báo thực hiện + xác nhận + in / Excel theo mẫu
+  hrReport: '/hrm/report',                   // tổng hợp tăng ca (admin + người duyệt)
+  hrMine: '/hrm/me',                         // tăng ca của tôi
+  hrSettings: '/hrm/settings',               // admin: người duyệt từng cấp
+
 
   dryingCart: '/drying-cart',
 

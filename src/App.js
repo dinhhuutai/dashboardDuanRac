@@ -11,6 +11,7 @@ import {
   routesFormAdmin,
   routesProject,
   routesIncident,
+  routesHrm,
   routesMesAdmin,
   routesKCSAdmin,
   routesOQCAdmin,
@@ -64,6 +65,8 @@ const DefaultLayoutAdminForm = lazyPage(() => import("./layoutsFormAdmin/Default
 const DefaultLayoutProject = lazyPage(() => import("./layoutsProject/DefaultLayout"));
 // Module 19 — Quản lý sự cố (1 layout cho người báo + người xử lý + quản trị)
 const DefaultLayoutIncident = lazyPage(() => import("./layoutsIncident/DefaultLayout"));
+// Module 20 — Nhân sự (HRM): tăng ca (1 layout cho người lập + người duyệt + quản trị)
+const DefaultLayoutHrm = lazyPage(() => import("./layoutsHrm/DefaultLayout"));
 const DefaultLayoutImageCaddi = lazyPage(() => import("./layoutsImageCaddi/DefaultLayout"));
 
 const DefaultLayoutBMI = lazyPage(() => import("./layoutsBMI/DefaultLayout"));
@@ -423,6 +426,23 @@ function AppRoutes({ user }) {
         >
           <Route element={<DefaultLayoutIncident><Outlet /></DefaultLayoutIncident>}>
             {routesIncident.map((route) => (
+              <Route key={route.path} path={route.path} element={<route.component />} />
+            ))}
+          </Route>
+        </Route>
+
+        {/* ====== MODULE 20 — NHÂN SỰ (HRM): TĂNG CA (user + admin; người duyệt cài ở trang Cài đặt, trang tự phân quyền) ====== */}
+        <Route
+          element={
+            <RequireModule
+              moduleKey="hrm"
+              fallbackName="Nhân sự (HRM)"
+              needRoles={["user", "admin"]}
+            />
+          }
+        >
+          <Route element={<DefaultLayoutHrm><Outlet /></DefaultLayoutHrm>}>
+            {routesHrm.map((route) => (
               <Route key={route.path} path={route.path} element={<route.component />} />
             ))}
           </Route>

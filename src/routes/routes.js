@@ -157,6 +157,14 @@ const IncidentSettings = lazyPage(() => import('~/pagesIncident/Settings'));
 const IncidentMapView = lazyPage(() => import('~/pagesIncident/MapView'));
 const IncidentMapEditor = lazyPage(() => import('~/pagesIncident/MapEditor'));
 
+// Module 20 — Nhân sự (HRM): tăng ca (2026-12-07)
+const HrPlanList = lazyPage(() => import('~/pagesHrm/PlanList'));
+const HrPlanForm = lazyPage(() => import('~/pagesHrm/PlanForm'));
+const HrPlanDetail = lazyPage(() => import('~/pagesHrm/PlanDetail'));
+const HrReport = lazyPage(() => import('~/pagesHrm/Report'));
+const HrMine = lazyPage(() => import('~/pagesHrm/MyOvertime'));
+const HrSettings = lazyPage(() => import('~/pagesHrm/Settings'));
+
 const BMI = lazyPage(() => import('~/pagesBMI/BMI'));
 const BMICheck = lazyPage(() => import('~/pagesBMI/Check'));
 const BMIDashboard = lazyPage(() => import('~/pagesBMI/Dashboard'));
@@ -370,6 +378,17 @@ export const routesIncident = [
   { path: `${config.routes.incidentMap}/new`, component: IncidentMapEditor },
   { path: `${config.routes.incidentMap}/:id`, component: IncidentMapView },
   { path: `${config.routes.incidentMap}/:id/edit`, component: IncidentMapEditor },
+];
+
+// Module 20 — Nhân sự (HRM): 1 layout route chung (App.js); trang tự phân quyền (người lập / người duyệt / admin)
+export const routesHrm = [
+  { path: config.routes.hrm, component: HrPlanList },
+  { path: config.routes.hrOtNew, component: HrPlanForm },
+  { path: `${config.routes.hrOtEdit}/:id`, component: HrPlanForm },
+  { path: `${config.routes.hrOtView}/:id`, component: HrPlanDetail },
+  { path: config.routes.hrReport, component: HrReport },
+  { path: config.routes.hrMine, component: HrMine },
+  { path: config.routes.hrSettings, component: HrSettings },
 ];
 
 export const routes = [

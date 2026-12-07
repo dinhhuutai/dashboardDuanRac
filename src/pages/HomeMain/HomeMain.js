@@ -328,6 +328,8 @@ function HomeMain() {
       rou = config.routes.adminRequestTypes;
     } else if (m.moduleId === MODULEID.SUCO) {
       rou = config.routes.incident; // Quản lý sự cố — 1 giao diện cho người báo / người xử lý / admin
+    } else if (m.moduleId === MODULEID.HRM) {
+      rou = config.routes.hrm; // Nhân sự (HRM) — tăng ca; 1 giao diện, trang tự phân quyền
     }
 
     navigate(rou);

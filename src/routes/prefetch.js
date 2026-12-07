@@ -25,6 +25,10 @@ const ENTRY = {
     user: [() => import("~/layoutsIncident/DefaultLayout"), () => import("~/pagesIncident/TicketList")],
     admin: [() => import("~/layoutsIncident/DefaultLayout"), () => import("~/pagesIncident/TicketList")],
   },
+  [MODULEID.HRM]: {
+    user: [() => import("~/layoutsHrm/DefaultLayout"), () => import("~/pagesHrm/PlanList")],
+    admin: [() => import("~/layoutsHrm/DefaultLayout"), () => import("~/pagesHrm/PlanList")],
+  },
   [MODULEID.CONGVIEC]: {
     user: [() => import("~/layoutsProject/DefaultLayout"), () => import("~/pagesProject/ProjectList")],
     admin: [() => import("~/layoutsProject/DefaultLayout"), () => import("~/pagesProject/ProjectList")],

@@ -3,6 +3,7 @@ import React, { Suspense } from "react";
 import { FiGrid } from "react-icons/fi";
 import {
   FcApproval,
+  FcBusinessman,
   FcCalendar,
   FcConferenceCall,
   FcEditImage,
@@ -30,6 +31,7 @@ import lazyPage from "~/utils/lazyPage";
 // `import * as FcIcons` — cả bộ fc/fi nặng ~1,6 MB và nằm trong file JS chính.
 const KNOWN_ICONS = {
   FcApproval,
+  FcBusinessman, // module 20 Nhân sự (HRM)
   FcCalendar,
   FcEditImage,
   FcEngineering,

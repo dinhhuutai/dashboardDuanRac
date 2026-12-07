@@ -1,0 +1,2 @@
+/*! For license information please see 3747.8d0eec92.chunk.js.LICENSE.txt */
+"use strict";(self.webpackChunkwaste_track=self.webpackChunkwaste_track||[]).push([[3747],{54970:(e,c,k)=>{k.d(c,{A:()=>t});const t=(0,k(36230).A)("check-check",[["path",{d:"M18 6 7 17l-5-5",key:"116fxf"}],["path",{d:"m22 10-7.5 7.5L13 16",key:"ke71qq"}]])},61194:(e,c,k)=>{k.d(c,{A:()=>t});const t=(0,k(36230).A)("timer",[["line",{x1:"10",x2:"14",y1:"2",y2:"2",key:"14vaq8"}],["line",{x1:"12",x2:"15",y1:"14",y2:"11",key:"17fdiu"}],["circle",{cx:"12",cy:"14",r:"8",key:"1e1u0o"}]])}}]);

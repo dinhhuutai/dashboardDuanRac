@@ -19,6 +19,7 @@ const MODULEID = {
     capmoney: 17,
     YEUCAU: 18, // Quản lý đề xuất (sql/10) — moduleKey 'yeucau'
     SUCO: 19, // Quản lý sự cố (sql/20) — moduleKey 'suco'
+    HRM: 20, // Nhân sự (HRM) — tăng ca (sql/22) — moduleKey 'hrm'
 }
 
 
@@ -61,6 +62,7 @@ export const MODULE_ID_BY_KEY = {
     capmoney: MODULEID.capmoney,
     yeucau: MODULEID.YEUCAU,
     suco: MODULEID.SUCO,
+    hrm: MODULEID.HRM,
 };
 
 export default MODULEID;
