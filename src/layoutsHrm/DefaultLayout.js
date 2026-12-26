@@ -1,10 +1,13 @@
-// Layout module 20 "Nhân sự (HRM)" — chức năng Tăng ca (khung chung ModuleShell) — 1 layout cho người lập, người duyệt, quản trị.
+// Layout module 20 "Nhân sự (HRM)" — chức năng Tăng ca (khung chung ModuleShell).
 // Khởi động 1 lần (vai trò, phòng / tổ, cấp duyệt); huy hiệu cập nhật 60 giây/lần khi tab đang mở.
+// Giao diện nhân viên (/hrm/*, quyền user + admin module 20):
 //   Mọi người:            Phiếu tăng ca · Phiếu tôi lập · Cần báo thực hiện · Tăng ca của tôi · (+) Lập phiếu
-//   Người duyệt / admin:  + Cần tôi duyệt · Chờ xác nhận · Tổng hợp   (+ Cài đặt cho admin)
+//   Người duyệt / admin:  + Cần tôi duyệt · Chờ xác nhận · Tổng hợp
+// Trang quản trị (/admin/hrm/*, CHỈ admin module 20 — App.js chặn bằng RequireModule needRoles=["admin"], API bằng moduleAdmin):
+//   Tổng quan · Người duyệt từng cấp — layout DefaultLayoutAdmin.js = layout này với admin={true}
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { BarChart3, Bell, CheckCheck, ClipboardCheck, ClipboardList, Clock, FilePen, Plus, Settings, Timer, User, X } from "lucide-react";
+import { BarChart3, Bell, CheckCheck, ClipboardCheck, ClipboardList, Clock, FilePen, LayoutDashboard, Plus, Timer, User, UserCog, X } from "lucide-react";
 import config from "~/config";
 import ModuleShell from "~/components/ModuleShell";
 import { Skeleton, cn, toast } from "~/pagesForm/shared/ui";
@@ -75,7 +78,7 @@ function BootSkeleton() {
   );
 }
 
-export default function DefaultLayoutHrm({ children }) {
+export default function DefaultLayoutHrm({ children, admin = false }) {
   const { pathname, search } = useLocation();
   const boot = useHr((s) => s.boot);
   const bootError = useHr((s) => s.bootError);
@@ -120,22 +123,26 @@ export default function DefaultLayoutHrm({ children }) {
   const mine = { to: `${R.hrm}?box=mine`, label: "Phiếu tôi lập", icon: FilePen, active: box === "mine", badge: counts.returned };
   const myOt = { to: R.hrMine, label: "Tăng ca của tôi", icon: User, active: pathname === R.hrMine };
   const summary = { to: R.hrReport, label: "Tổng hợp", icon: BarChart3, active: pathname === R.hrReport };
-  const settings = { to: R.hrSettings, label: "Cài đặt", icon: Settings, active: pathname === R.hrSettings };
+  const dash = { to: R.adminHrm, label: "Tổng quan", icon: LayoutDashboard, active: pathname === R.adminHrm, end: true };
+  const approvers = { to: R.adminHrmApprovers, label: "Người duyệt từng cấp", icon: UserCog, active: pathname === R.adminHrmApprovers };
 
   // người duyệt: hiện hộp duyệt / xác nhận; nhân viên thường chỉ hiện khi có việc (vd được đặt làm người duyệt sau khi tải trang)
   const approveItems = [approve, confirm].filter((x) => manager || x.badge);
-  const sections = [
-    { items: [all, ...approveItems, report, mine] },
-    { title: "Tăng ca", items: [myOt, ...(manager ? [summary] : []), ...(me?.isAdmin ? [settings] : [])] },
-  ];
-  const tabs = manager
+  const sections = admin
+    ? [{ title: "Quản trị tăng ca", items: [dash, approvers] }]
+    : [
+      { items: [all, ...approveItems, report, mine] },
+      { title: "Tăng ca", items: [myOt, ...(manager ? [summary] : [])] },
+    ];
+  const tabs = admin ? [dash, { ...approvers, label: "Người duyệt" }] : manager
     ? [all, { ...approve, label: "Duyệt" }, { ...create, label: "Lập phiếu", center: true }, { ...report, label: "Báo TH" }, { ...summary }]
     : [all, { ...mine, label: "Tôi lập" }, { ...create, label: "Lập phiếu", center: true }, { ...report, label: "Báo TH" }, { ...myOt, label: "Của tôi", icon: Clock }];
 
   return (
     <ModuleShell
-      title="Nhân sự — Tăng ca" icon={Timer} home={R.hrm} moduleId={20}
-      primary={create}
+      title={admin ? "Nhân sự — Quản trị" : "Nhân sự — Tăng ca"} icon={Timer} home={admin ? R.adminHrm : R.hrm} moduleId={20}
+      side={admin ? "admin" : "user"} adminTo={R.adminHrm} userTo={R.hrm}
+      primary={admin ? undefined : create}
       sections={sections}
       tabs={boot ? tabs : []}
       headerActions={(

@@ -163,7 +163,8 @@ const routes = {
   hrOtView: '/hrm/ot',                       // /hrm/ot/:id — chi tiết + duyệt + báo thực hiện + xác nhận + in / Excel theo mẫu
   hrReport: '/hrm/report',                   // tổng hợp tăng ca (admin + người duyệt)
   hrMine: '/hrm/me',                         // tăng ca của tôi
-  hrSettings: '/hrm/settings',               // admin: người duyệt từng cấp
+  adminHrm: '/admin/hrm',                    // CHỈ admin module 20: tổng quan tăng ca (?from=&to=&departmentId=)
+  adminHrmApprovers: '/admin/hrm/approvers', // CHỈ admin module 20: danh sách người duyệt 4 cấp
 
 
   dryingCart: '/drying-cart',

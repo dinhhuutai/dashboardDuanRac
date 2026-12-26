@@ -1,5 +1,6 @@
-// Cài đặt (admin module 20): người duyệt tăng ca 3 cấp — Trưởng bộ phận → TP Sản xuất → Lãnh đạo.
-// Mỗi cấp gán theo phòng ban hoặc "mọi phòng"; người riêng của phòng được ưu tiên hơn người "mọi phòng".
+// Trang quản trị (CHỈ admin module 20): danh sách người duyệt tăng ca 4 cấp như 4 ô ký của mẫu giấy —
+// Tổ trưởng → Trưởng bộ phận → TP Sản xuất → Lãnh đạo. Mỗi người gán cho 1 phòng ban hoặc "mọi phòng".
+// Khi lập phiếu, người lập CHỌN 1 người mỗi cấp trong danh sách (người của phòng đó + người "mọi phòng").
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { AlertTriangle, Plus, Search, Trash2 } from "lucide-react";
 import { Button, ErrorBox, IconButton, Modal, Skeleton, cn, confirmDialog, inputCls, toast } from "~/pagesForm/shared/ui";
@@ -122,24 +123,25 @@ export default function Settings() {
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <div className="flex-1">
           <h1 className="text-xl font-bold text-slate-900 sm:text-2xl">Người duyệt tăng ca</h1>
-          <p className="text-sm text-slate-500">Phiếu đi lần lượt 3 cấp. Cấp nào trùng người lập thì tự bỏ qua. Người duyệt cấp 1 là người xác nhận kết quả thực hiện.</p>
+          <p className="text-sm text-slate-500">Người lập phiếu chọn 1 người ở mỗi cấp trong danh sách dưới đây (người của phòng + người "Mọi phòng ban"); phiếu đi lần lượt 4 cấp.
+            Người lập tự chọn chính mình (vd tổ trưởng tự lập) thì cấp đó coi như đã ký. Trưởng bộ phận xác nhận kết quả thực hiện.</p>
         </div>
         <Button icon={Plus} onClick={() => setAdding({})} data-add-approver>Thêm người duyệt</Button>
       </div>
 
       {error && <ErrorBox message={error} onRetry={load} />}
-      {!rows && !error && <div className="grid gap-3 lg:grid-cols-3">{[0, 1, 2].map((i) => <Skeleton key={i} className="h-48 w-full rounded-xl" />)}</div>}
+      {!rows && !error && <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{[0, 1, 2, 3].map((i) => <Skeleton key={i} className="h-48 w-full rounded-xl" />)}</div>}
       {rows && (
         <>
           {gaps.length > 0 && (
             <div className="mb-3 rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900" data-gaps>
-              <p className="flex items-center gap-1.5 font-semibold"><AlertTriangle className="h-4 w-4" /> Phòng chưa đủ người duyệt — tổ trưởng phòng này sẽ không gửi phiếu được</p>
+              <p className="flex items-center gap-1.5 font-semibold"><AlertTriangle className="h-4 w-4" /> Phòng chưa đủ người duyệt — phòng này chưa gửi phiếu tăng ca được</p>
               <ul className="mt-1 space-y-0.5">
                 {gaps.map(({ d, miss }) => <li key={d.departmentId}>{d.name}: thiếu {miss.map((s) => s.name).join(", ")}</li>)}
               </ul>
             </div>
           )}
-          <div className="grid gap-3 lg:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
             {steps.map((s) => {
               const list = rows.filter((r) => r.stepNo === s.stepNo);
               const groups = [];

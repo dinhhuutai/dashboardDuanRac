@@ -20,13 +20,15 @@ export const hrApi = {
   plan: (id, opts) => unwrap(http.get(`/api/hr/plans/${id}`, opts)),
   createPlan: (body) => unwrap(http.post("/api/hr/plans", body)),
   updatePlan: (id, body) => unwrap(http.put(`/api/hr/plans/${id}`, body)),
+  approverOptions: (departmentId) => unwrap(http.get("/api/hr/approver-options", { params: { departmentId }, silent: true })), // người duyệt chọn được từng cấp
   act: (id, action, body) => unwrap(http.post(`/api/hr/plans/${id}/${action}`, body)), // approve|reject|return|cancel|report|confirm|unconfirm|comment|delete
 
   // Tổng hợp
   report: (params) => unwrap(http.get("/api/hr/report", { params })), // { from, to, departmentId, teamId, include }
   myOvertime: (params) => unwrap(http.get("/api/hr/me/overtime", { params })),
 
-  // Cài đặt (admin)
+  // Trang quản trị (CHỈ admin module 20 — API chặn bằng moduleAdmin)
+  dashboard: (params) => unwrap(http.get("/api/hr/admin/dashboard", { params })), // { from, to, departmentId }
   approvers: () => unwrap(http.get("/api/hr/admin/approvers")),
   addApprovers: (body) => unwrap(http.post("/api/hr/admin/approvers", body)),
   removeApprover: (id) => unwrap(http.delete(`/api/hr/admin/approvers/${id}`)),

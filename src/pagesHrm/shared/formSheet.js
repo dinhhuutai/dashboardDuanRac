@@ -8,7 +8,8 @@ const safeName = (s) => String(s).replace(/[\\/:*?"<>|]+/g, "_").slice(0, 120);
 /** "THỜI GIAN 작업시간" → ["THỜI GIAN", "작업시간"] */
 const splitGroup = (g) => { const i = g.lastIndexOf(" "); return [g.slice(0, i), g.slice(i + 1)]; };
 
-/** Người ký từng ô: tổ trưởng = người lập; 3 cấp = người đã duyệt cấp đó (không có dữ liệu duyệt → để trống ký tay) */
+/** Người ký 4 ô = người đã duyệt 4 cấp (Tổ trưởng · Trưởng bộ phận · TP Sản xuất · Lãnh đạo); chưa duyệt → để trống ký tay.
+ *  Phiếu cũ (trước 4 cấp — không có cấp 1): ô Tổ trưởng = người lập. */
 export function signerInfo(plan) {
   const step = (n) => {
     if (!plan.approvals) return { name: "", when: "", note: "" };
@@ -19,9 +20,10 @@ export function signerInfo(plan) {
     const pend = rows.find((a) => a.status === "pending");
     return { name: "", when: "", note: pend ? `Chờ ${pend.fullName}` : "" };
   };
+  const hasLeader = (plan.approvals || []).some((a) => Number(a.stepNo) === 1);
   return [
-    { name: plan.creatorName || "", when: plan.submittedAt || plan.createdAt, note: "Người lập" },
-    step(1), step(2), step(3),
+    hasLeader || !plan.approvals ? step(1) : { name: plan.creatorName || "", when: plan.submittedAt || plan.createdAt, note: "Người lập" },
+    step(2), step(3), step(4),
   ];
 }
 

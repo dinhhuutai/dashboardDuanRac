@@ -164,6 +164,7 @@ const HrPlanDetail = lazyPage(() => import('~/pagesHrm/PlanDetail'));
 const HrReport = lazyPage(() => import('~/pagesHrm/Report'));
 const HrMine = lazyPage(() => import('~/pagesHrm/MyOvertime'));
 const HrSettings = lazyPage(() => import('~/pagesHrm/Settings'));
+const HrDashboard = lazyPage(() => import('~/pagesHrm/Dashboard'));
 
 const BMI = lazyPage(() => import('~/pagesBMI/BMI'));
 const BMICheck = lazyPage(() => import('~/pagesBMI/Check'));
@@ -388,7 +389,12 @@ export const routesHrm = [
   { path: `${config.routes.hrOtView}/:id`, component: HrPlanDetail },
   { path: config.routes.hrReport, component: HrReport },
   { path: config.routes.hrMine, component: HrMine },
-  { path: config.routes.hrSettings, component: HrSettings },
+];
+
+// Trang quản trị module 20 — CHỈ admin (App.js bọc RequireModule needRoles={["admin"]})
+export const routesHrmAdmin = [
+  { path: config.routes.adminHrm, component: HrDashboard },
+  { path: config.routes.adminHrmApprovers, component: HrSettings },
 ];
 
 export const routes = [

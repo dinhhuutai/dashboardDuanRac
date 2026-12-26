@@ -1,4 +1,4 @@
-// Chi tiết phiếu tăng ca: tiến trình duyệt 3 cấp, đúng 1 khung "việc cần làm tiếp" theo vai trò, các dòng + người tăng ca,
+// Chi tiết phiếu tăng ca: tiến trình duyệt 4 cấp (Tổ trưởng → Trưởng bộ phận → TP Sản xuất → Lãnh đạo), đúng 1 khung "việc cần làm tiếp" theo vai trò, các dòng + người tăng ca,
 // báo thực hiện (giờ thật, ai có mặt, SL thực hiện), xác nhận của quản lý, bình luận + lịch sử, In / Excel theo mẫu giấy.
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";

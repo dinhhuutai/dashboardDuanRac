@@ -2,10 +2,12 @@
 //   Đầu phiếu: ngày tăng ca, phòng ban, tổ (mặc định theo hồ sơ người lập), ghi chú.
 //   Mỗi dòng = 1 mã hàng: mã hàng, CTY, công việc, giờ bắt đầu – kết thúc (tự tính số giờ, qua đêm được), thông tin đơn hàng (gập),
 //   nhân viên: chọn đích danh (tìm / thêm cả tổ / gõ tên người chưa có tài khoản) HOẶC chỉ ghi số người.
+//   Người duyệt: chọn 1 người ở mỗi cấp (Tổ trưởng · Trưởng bộ phận · TP Sản xuất · Lãnh đạo) trong danh sách admin đã cài cho phòng đó
+//   (GET /api/hr/approver-options). Gợi ý sẵn: người của phiếu đang sửa / chép → lựa chọn lần trước của phòng này → chính mình → người duy nhất.
 //   ?copy=<id> — chép phiếu cũ (ngày = mai). Sửa: /hrm/ot/edit/:id (phiếu chưa ai duyệt hoặc bị trả lại).
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { ArrowLeft, ChevronDown, Copy, Plus, Send, Trash2, UserCheck, Users } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ChevronDown, Copy, PenLine, Plus, Send, Trash2, UserCheck, Users } from "lucide-react";
 import config from "~/config";
 import { Button, ErrorBox, Field, Skeleton, cn, inputCls, toast } from "~/pagesForm/shared/ui";
 import { errorMessage, hrApi } from "../shared/api";
@@ -36,6 +38,69 @@ const fromPlanLine = (l) => ({
   requiredPeople: l.workers?.length ? "" : String(l.requiredPeople || ""),
   open: ["fabricColor", "fabricSize", "printColor", "printTimes", "orderQty", "receivedQty", "remainingQty", "outputPerHour"].some((k) => l[k] !== null && l[k] !== ""),
 });
+const PICKS_KEY = (dept) => `hr_ot_picks_${dept}`;
+const readPicks = (dept) => { try { return JSON.parse(localStorage.getItem(PICKS_KEY(dept)) || "{}") || {}; } catch { return {}; } };
+
+/** Gợi ý người duyệt từng cấp: giữ lựa chọn còn hợp lệ, không thì theo thứ tự ưu tiên */
+function suggestPicks(options, current, { src, dept, meId }) {
+  const last = readPicks(dept);
+  const out = {};
+  for (const s of options) {
+    const ok = (u) => u && s.users.some((x) => x.userId === Number(u));
+    const fromSrc = src?.departmentId === dept ? src.approvals?.find((a) => a.stepNo === s.stepNo)?.userId : null;
+    const pick = [current[s.stepNo], fromSrc, last[s.stepNo], meId, s.users.length === 1 ? s.users[0].userId : null].find(ok);
+    if (pick) out[s.stepNo] = Number(pick);
+  }
+  return out;
+}
+
+function ApproverPicker({ departmentId, options, loading, error, picks, meId, onPick, onRetry }) {
+  return (
+    <section className="mt-3 rounded-xl border border-slate-200 bg-white" data-approver-picker>
+      <div className="border-b border-slate-100 px-3 py-2.5">
+        <h2 className="font-semibold text-slate-800">Người duyệt <span className="text-red-500">*</span></h2>
+        <p className="text-xs text-slate-500">Chọn 1 người ở mỗi cấp — phiếu đi lần lượt từ cấp 1 đến cấp 4. Chọn chính bạn thì cấp đó coi như bạn đã ký.</p>
+      </div>
+      {!departmentId ? (
+        <p className="px-3 py-4 text-sm text-slate-500">Chọn phòng ban trước để hiện danh sách người duyệt.</p>
+      ) : error ? (
+        <div className="px-3 py-3"><ErrorBox message={error} onRetry={onRetry} /></div>
+      ) : (
+        <ol className="grid grid-cols-1 gap-0 sm:grid-cols-2 lg:grid-cols-4">
+          {(options || [1, 2, 3, 4].map((n) => ({ stepNo: n, name: "", users: [] }))).map((s) => {
+            const v = picks[s.stepNo] || "";
+            const self = v && Number(v) === meId;
+            return (
+              <li key={s.stepNo} className="border-b border-slate-100 p-3 last:border-0 sm:[&:nth-child(odd)]:border-r lg:border-b-0 lg:border-r lg:last:border-r-0" data-step-box={s.stepNo}>
+                <p className="mb-1.5 flex items-center gap-2 text-sm font-medium text-slate-700">
+                  <span className="flex h-5 w-5 items-center justify-center rounded-full bg-blue-100 text-[11px] font-bold text-blue-800">{s.stepNo}</span>
+                  {s.name || <Skeleton className="h-4 w-24" />}
+                </p>
+                {loading && !options ? <Skeleton className="h-9 w-full" /> : !s.users.length ? (
+                  <p className="flex items-start gap-1.5 rounded-lg bg-amber-50 px-2.5 py-2 text-xs text-amber-900" data-step-missing={s.stepNo}>
+                    <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" /> Phòng này chưa có người duyệt cấp này — báo admin module Nhân sự
+                  </p>
+                ) : (
+                  <>
+                    <select className={cn(inputCls, !v && "border-amber-300")} value={v} onChange={(e) => onPick(s.stepNo, Number(e.target.value) || null)}
+                      data-step-pick={s.stepNo} aria-label={`Người duyệt cấp ${s.name}`}>
+                      <option value="">— Chọn {s.name.toLowerCase()} —</option>
+                      {s.users.map((u) => (
+                        <option key={u.userId} value={u.userId}>{u.userId === meId ? `Tôi — ${u.fullName}` : u.fullName}{u.msnv ? ` (${u.msnv})` : ""}</option>
+                      ))}
+                    </select>
+                    {self && <p className="mt-1 flex items-center gap-1 text-xs text-emerald-700"><PenLine className="h-3.5 w-3.5" /> Bạn tự ký cấp này</p>}
+                  </>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+    </section>
+  );
+}
+
 const people = (l) => (l.named ? l.workers.length : Number(String(l.requiredPeople).replace(/\D/g, "")) || 0);
 
 function LineCard({ l, i, count, teamId, departmentId, onChange, onRemove, onCopy }) {
@@ -126,6 +191,9 @@ export default function PlanForm() {
   const [orig, setOrig] = useState(null); // phiếu đang sửa
   const [loadError, setLoadError] = useState(null);
   const [saving, setSaving] = useState(false);
+  const [src, setSrc] = useState(null); // phiếu đang sửa / chép (gợi ý người duyệt cũ)
+  const [opts, setOpts] = useState({ dept: null, list: null, loading: false, error: null });
+  const [picks, setPicks] = useState({});
 
   useEffect(() => {
     let alive = true;
@@ -139,6 +207,7 @@ export default function PlanForm() {
           return;
         }
         setOrig(id ? src : null);
+        setSrc(src);
         setHead({
           workDate: id ? src.workDate : addDays(todayYmd(), 1),
           departmentId: src?.departmentId || b.me.departmentId || "",
@@ -152,6 +221,23 @@ export default function PlanForm() {
     })();
     return () => { alive = false; };
   }, [id, copyId]);
+
+  // danh sách người duyệt của phòng đang chọn
+  const deptId = Number(head?.departmentId) || null;
+  const meId = me?.userId;
+  const loadOptions = useCallback(async (dept) => {
+    if (!dept) { setOpts({ dept: null, list: null, loading: false, error: null }); return; }
+    setOpts((o) => ({ ...o, dept, loading: true, error: null, list: o.dept === dept ? o.list : null }));
+    try {
+      const list = await hrApi.approverOptions(dept);
+      setOpts((o) => (o.dept === dept ? { dept, list, loading: false, error: null } : o));
+      setPicks((cur) => suggestPicks(list, cur, { src, dept, meId }));
+    } catch (e) {
+      setOpts((o) => (o.dept === dept ? { ...o, loading: false, error: errorMessage(e) } : o));
+    }
+  }, [src, meId]);
+  const ready = !!head;
+  useEffect(() => { if (ready) loadOptions(deptId); }, [deptId, loadOptions, ready]);
 
   const teamOptions = useMemo(() => teams.filter((t) => t.departmentId === Number(head?.departmentId)), [teams, head?.departmentId]);
   const totals = useMemo(() => {
@@ -178,11 +264,19 @@ export default function PlanForm() {
       if (!hoursBetween(l.startTime, l.endTime)) return toast.error(`Dòng ${i + 1}: kiểm tra giờ bắt đầu / kết thúc`);
       if (!people(l)) return toast.error(`Dòng ${i + 1}: ${l.named ? "chọn nhân viên tăng ca" : "nhập số người"}`);
     }
+    if (opts.list) {
+      const miss = opts.list.find((s) => !picks[s.stepNo]);
+      if (miss) {
+        document.querySelector(`[data-step-box="${miss.stepNo}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" });
+        return toast.error(miss.users.length ? `Chọn người duyệt cấp "${miss.name}"` : `Phòng này chưa có người duyệt cấp "${miss.name}" — báo admin module Nhân sự`);
+      }
+    }
     const body = {
       workDate: head.workDate,
       departmentId: Number(head.departmentId) || null,
       teamId: Number(head.teamId) || null,
       note: head.note,
+      approvers: Object.entries(picks).map(([stepNo, userId]) => ({ stepNo: Number(stepNo), userId })),
       lines: lines.map(({ key, open, named, workers, requiredPeople, ...l }) => ({
         ...l,
         workers: named ? workers : [],
@@ -192,7 +286,8 @@ export default function PlanForm() {
     setSaving(true);
     try {
       const r = id ? await hrApi.updatePlan(id, body) : await hrApi.createPlan(body);
-      toast.success(r.status === "approved" ? "Đã lưu — phiếu được duyệt luôn (bạn là người duyệt mọi cấp)" : id ? "Đã lưu và gửi duyệt lại" : "Đã gửi phiếu tăng ca đi duyệt");
+      try { localStorage.setItem(PICKS_KEY(body.departmentId), JSON.stringify(picks)); } catch { /* bộ nhớ đầy / chặn */ }
+      toast.success(r.status === "approved" ? "Đã lưu — phiếu được duyệt luôn (bạn tự ký mọi cấp)" : id ? "Đã lưu và gửi duyệt lại" : "Đã gửi phiếu tăng ca đi duyệt");
       refreshCounts();
       navigate(`${R.hrOtView}/${id || r.planId}`, { replace: true });
     } catch (e) {
@@ -251,6 +346,9 @@ export default function PlanForm() {
           <Plus className="h-4 w-4" /> Thêm dòng (mã hàng khác)
         </button>
       </div>
+
+      <ApproverPicker departmentId={deptId} options={opts.dept === deptId ? opts.list : null} loading={opts.loading} error={opts.error}
+        picks={picks} meId={meId} onPick={(n, u) => setPicks((p) => ({ ...p, [n]: u }))} onRetry={() => loadOptions(deptId)} />
 
       {/* thanh gửi dính đáy — trên điện thoại nằm trên thanh tab */}
       <div className="sticky bottom-16 z-20 mt-4 flex items-center gap-3 rounded-xl border border-slate-200 bg-white/95 px-3 py-2.5 shadow-lg backdrop-blur lg:bottom-3">

@@ -12,6 +12,7 @@ import {
   routesProject,
   routesIncident,
   routesHrm,
+  routesHrmAdmin,
   routesMesAdmin,
   routesKCSAdmin,
   routesOQCAdmin,
@@ -67,6 +68,7 @@ const DefaultLayoutProject = lazyPage(() => import("./layoutsProject/DefaultLayo
 const DefaultLayoutIncident = lazyPage(() => import("./layoutsIncident/DefaultLayout"));
 // Module 20 — Nhân sự (HRM): tăng ca (1 layout cho người lập + người duyệt + quản trị)
 const DefaultLayoutHrm = lazyPage(() => import("./layoutsHrm/DefaultLayout"));
+const DefaultLayoutHrmAdmin = lazyPage(() => import("./layoutsHrm/DefaultLayoutAdmin"));
 const DefaultLayoutImageCaddi = lazyPage(() => import("./layoutsImageCaddi/DefaultLayout"));
 
 const DefaultLayoutBMI = lazyPage(() => import("./layoutsBMI/DefaultLayout"));
@@ -431,7 +433,7 @@ function AppRoutes({ user }) {
           </Route>
         </Route>
 
-        {/* ====== MODULE 20 — NHÂN SỰ (HRM): TĂNG CA (user + admin; người duyệt cài ở trang Cài đặt, trang tự phân quyền) ====== */}
+        {/* ====== MODULE 20 — NHÂN SỰ (HRM): TĂNG CA — giao diện nhân viên (user + admin; trang tự phân quyền theo người duyệt) ====== */}
         <Route
           element={
             <RequireModule
@@ -443,6 +445,23 @@ function AppRoutes({ user }) {
         >
           <Route element={<DefaultLayoutHrm><Outlet /></DefaultLayoutHrm>}>
             {routesHrm.map((route) => (
+              <Route key={route.path} path={route.path} element={<route.component />} />
+            ))}
+          </Route>
+        </Route>
+
+        {/* ====== MODULE 20 — NHÂN SỰ (HRM): TRANG QUẢN TRỊ (CHỈ admin module 20; API cũng chặn bằng moduleAdmin) ====== */}
+        <Route
+          element={
+            <RequireModule
+              moduleKey="hrm"
+              fallbackName="Nhân sự (HRM)"
+              needRoles={["admin"]}
+            />
+          }
+        >
+          <Route element={<DefaultLayoutHrmAdmin><Outlet /></DefaultLayoutHrmAdmin>}>
+            {routesHrmAdmin.map((route) => (
               <Route key={route.path} path={route.path} element={<route.component />} />
             ))}
           </Route>
