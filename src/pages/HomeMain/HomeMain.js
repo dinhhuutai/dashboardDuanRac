@@ -284,8 +284,8 @@ function HomeMain() {
       rou = config.routes.lunchOrder;
     } else if (m.moduleId === MODULEID.DATCOM && role === "admin") {
       rou = config.routes.adminLunchOrderDashboard;
-    } else if (m.moduleId === MODULEID.HINHDRAWER && role === "user") {
-      rou = config.routes.imageCaddi;
+    } else if (m.moduleId === MODULEID.HINHDRAWER) {
+      rou = config.routes.imageCaddi; // chưa có trang quản trị riêng — admin cũng vào trang chung
     } else if (m.moduleId === MODULEID.SANXUAT && role === "admin") {
       rou = config.routes.adminProductionDashboard;
     } else if (m.moduleId === MODULEID.TINHLUONG && role === "admin") {
@@ -304,7 +304,7 @@ function HomeMain() {
       rou = config.routes.bmi;
     } else if (m.moduleId === MODULEID.BMI && role === "admin") {
       //rou = config.routes.bmi;
-    } else if (m.moduleId === MODULEID.inkCoveragePercentOnFilm && role === "user") {
+    } else if (m.moduleId === MODULEID.inkCoveragePercentOnFilm) { // chưa có trang quản trị riêng
       rou = config.routes.inkCovPerOnFilm;
     } else if (m.moduleId === MODULEID.qualityInspectionOQC && role === "user") {
       rou = config.routes.qualityInspectionOQC;
@@ -328,8 +328,10 @@ function HomeMain() {
       rou = config.routes.adminRequestTypes;
     } else if (m.moduleId === MODULEID.SUCO) {
       rou = config.routes.incident; // Quản lý sự cố — 1 giao diện cho người báo / người xử lý / admin
+    } else if (m.moduleId === MODULEID.HRM && role === "admin") {
+      rou = config.routes.adminHrm; // Nhân sự — trang quản trị (CHỈ admin: tổng quan, người duyệt từng cấp)
     } else if (m.moduleId === MODULEID.HRM) {
-      rou = config.routes.hrm; // Nhân sự (HRM) — tăng ca; 1 giao diện, trang tự phân quyền
+      rou = config.routes.hrm; // Nhân sự — tăng ca (giao diện nhân viên)
     }
 
     navigate(rou);
